@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
-# 把 dist/ 同步到国内服务器（mismiaow.icu，nginx root = <nginx-root>）。
+# 把 dist/ 同步到国内服务器（主机/用户/端口/路径从 deploy.env 读取）。
 #
 #   bash scripts/deploy_cn.sh            # 演练，不碰服务器
 #   bash scripts/deploy_cn.sh --apply    # 真推
 #
 # 两种传输方式：
-#   1) 有部署密钥（~/.ssh/<deploy-key>）→ rsync
+#   1) 有部署密钥（CN_KEY）→ rsync
 #   2) 没有密钥但装了 tssh → tar over ssh（密码由 tssh 托管）
 #   强制某一种：DEPLOY_VIA=rsync|tssh
 #
-# 首次部署前，服务器上要一次性放权（否则 <nginx-root> 是 root 的）：
-#   sudo chown <user>:<user> <nginx-root>
+# 首次部署前，服务器上要一次性放权（否则目标目录是 root 的）：
+#   sudo chown <user>:<user> <path>
 
 set -euo pipefail
 
-: "${CN_HOST:?请设置 CN_HOST，例如 mismiaow.icu}"
-CN_USER="${CN_USER:-<user>}"
-CN_PORT="${CN_PORT:-<port>}"
-CN_PATH="${CN_PATH:-<nginx-root>}"
-CN_KEY="${CN_KEY:-$HOME/.ssh/<deploy-key>}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ENV_FILE="${DEPLOY_ENV:-$ROOT/deploy.env}"
+if [[ -f "$ENV_FILE" ]]; then
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+fi
+
+: "${CN_HOST:?请设置 CN_HOST（参考 deploy.env.example）}"
+: "${CN_USER:?请设置 CN_USER（参考 deploy.env.example）}"
+: "${CN_PORT:?请设置 CN_PORT（参考 deploy.env.example）}"
+: "${CN_PATH:?请设置 CN_PATH（参考 deploy.env.example）}"
+CN_KEY="${CN_KEY:-$HOME/.ssh/deploy_key}"
 DEPLOY_VIA="${DEPLOY_VIA:-auto}"
 
 MODE="${1:-dry-run}"

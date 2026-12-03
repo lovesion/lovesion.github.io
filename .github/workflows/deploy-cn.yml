@@ -21,6 +21,16 @@ jobs:
       WEB_ROOT: ${{ secrets.CN_WEB_ROOT }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 敏感信息扫描
+        env:
+          CN_HOST: ${{ secrets.CN_SSH_HOST }}
+          CN_USER: ${{ secrets.CN_SSH_USER }}
+          CN_PORT: ${{ secrets.CN_SSH_PORT }}
+          CN_PATH: ${{ secrets.CN_WEB_ROOT }}
+        run: python3 scripts/secret_scan.py --all
 
       - uses: actions/setup-python@v5
         with:

@@ -46,19 +46,39 @@ git add -A && git commit -m "post: <标题>" && git push
 
 GitHub Pages 自动部署（约 1 分钟）。
 
-## 国内镜像（mismiaow.icu）
+## 公开仓库自检
+
+仓库和提交历史都是公开的。首次 clone 后装 hook：
 
 ```bash
-python3 scripts/build_cn.py      # → dist/，每页注入备案号
-bash scripts/deploy_cn.sh        # 演练
+git config core.hooksPath .githooks
+```
+
+推送前从头到尾扫一遍（工作区 + 暂存区 + 全部历史 + 提交说明）：
+
+```bash
+python3 scripts/secret_scan.py --all
+```
+
+规则来自本地 `deploy.env` 和通用密钥模式；命中只报规则与位置，不回显原值。
+
+## 国内镜像（mismiaow.icu）
+
+主机、SSH 端口、用户、nginx root 和部署密钥都从本地 `deploy.env` 读取，该文件不进仓库（模板见 `deploy.env.example`）：
+
+```bash
+cp deploy.env.example deploy.env   # 填真实值
+python3 scripts/build_cn.py        # → dist/，每页注入备案号
+bash scripts/deploy_cn.sh          # 演练
 bash scripts/deploy_cn.sh --apply
 ```
 
-| 项 | 值 |
+| 项 | 变量 |
 |---|---|
-| 主机 | `mismiaow.icu:<port>`，用户 `<user>` |
-| nginx root | `<nginx-root>` |
-| 传输 | 部署密钥 `~/.ssh/<deploy-key>`（rsync），没密钥时退化为 tssh + tar |
+| 主机 | `CN_HOST` |
+| SSH 端口 / 用户 | `CN_PORT` / `CN_USER` |
+| nginx root | `CN_PATH` |
+| 部署密钥 | `CN_KEY`（rsync），没密钥时退化为 tssh + tar |
 
 备案：`桂ICP备2024047026号-1`，常量在 `scripts/build_cn.py` 顶部。每个页面（含子页）自动注入到页脚，不需要手工维护。
 
