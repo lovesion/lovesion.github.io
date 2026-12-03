@@ -1,0 +1,57 @@
+name: 报障
+description: 描述你的环境与现象，我会先给一段书面判断，再谈要不要付费排障。
+title: "[报障] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先说结论：**不用先付钱**。我看完这份信息会回一段判断——能修就说怎么修、大概要多久；不能修就直接说。
+        与问题无关的隐私信息不用贴。
+  - type: input
+    id: distro
+    attributes:
+      label: 发行版与桌面环境
+      placeholder: 例：CachyOS / Plasma 6.8.3 Wayland
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: 硬件
+      description: 有独显/直通需求的话，写清型号与用途
+      placeholder: 例：i7-13700HX + UHD 770 核显 + RTX 4060（打算直通）
+    validations:
+      required: true
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 现象
+      description: 什么操作之后出现、持续多久、是否必现
+      placeholder: |
+        例：开模糊特效后 journal 每三分钟涨几百行 GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT；
+        关掉模糊就归零；只在 1.25 缩放下出现。
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: 已经试过什么
+      description: 这条能省掉我一半时间，越具体越好
+      placeholder: 例：换过 Mesa 版本、关过特效、看过 dmesg 但没报错
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: '`journalctl -b -p err --no-pager | tail -100` 或相关片段。太长就贴关键几行。'
+      render: shell
+  - type: dropdown
+    id: paid
+    attributes:
+      label: 是否考虑付费排障
+      options:
+        - 先看看判断，再说
+        - 需要，可以直接报价
+        - 不用，只想自己修
+    validations:
+      required: true

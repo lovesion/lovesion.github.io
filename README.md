@@ -37,8 +37,10 @@ python3 -m http.server 8080
 
 ## 待补
 
+- [x] 站点与三篇笔记上线
+- [x] Profile README（`lovesion/lovesion`）指向站点
+- [x] 报障 issue 表单（`.github/ISSUE_TEMPLATE/bug.yml`）
 - [ ] 联系方式：目前只有 GitHub issue。若要加邮箱，用一个专门注册的匿名邮箱，不要用常用邮箱。
-- [ ] 案例链接：三篇帖子发出去后，把 `#cases` 里的文字接到实际 URL。
 - [ ] 价格：跑完 3–5 单后按实际工时校准，第二个月起不再打折。
 - [ ] 可选：Cloudflare Pages 做镜像，国内访问 GitHub Pages 有时很慢。
 
