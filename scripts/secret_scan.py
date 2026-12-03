@@ -188,6 +188,9 @@ def run_filter(derived, generic) -> int:
         text = regex.sub(f"<redacted:{name}>", text)
     for name, regex in derived:
         text = regex.sub(f"<redacted:{name}>", text)
+    port = load_env().get("CN_PORT", "").strip()
+    if port:
+        text = re.sub(rf"(?<![0-9]){re.escape(port)}(?![0-9])", "<redacted:deploy-port>", text)
     sys.stdout.buffer.write(text.encode("utf-8", "surrogateescape"))
     return 0
 
