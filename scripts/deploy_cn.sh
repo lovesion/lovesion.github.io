@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# 把 dist/ 同步到国内服务器（mismiaow.icu）。
+# 把 dist/ 同步到国内服务器（mismiaow.icu，nginx root = <nginx-root>）。
 #
-# 默认只演练，不改服务器。确认无误再加 --apply。
-#
-#   CN_HOST=119.29.231.252 CN_USER=ubuntu \
-#   CN_PATH=/var/www/site \
-#   bash scripts/deploy_cn.sh            # 演练
+#   bash scripts/deploy_cn.sh            # 演练，不碰服务器
 #   bash scripts/deploy_cn.sh --apply    # 真推
 #
-# 需要一次性准备：
-#   1. 本机生成密钥：ssh-keygen -t ed25519 -f ~/.ssh/<deploy-key> -N ""
-#   2. 公钥追加到服务器：ssh-copy-id -i ~/.ssh/<deploy-key>.pub $CN_USER@$CN_HOST
-#   3. 服务器上让部署用户能写：sudo chown -R $CN_USER:$CN_USER $CN_PATH
+# 两种传输方式：
+#   1) 有部署密钥（~/.ssh/<deploy-key>）→ rsync
+#   2) 没有密钥但装了 tssh → tar over ssh（密码由 tssh 托管）
+#   强制某一种：DEPLOY_VIA=rsync|tssh
+#
+# 首次部署前，服务器上要一次性放权（否则 <nginx-root> 是 root 的）：
+#   sudo chown <user>:<user> <nginx-root>
 
 set -euo pipefail
 
-: "${CN_HOST:?请设置 CN_HOST，例如 119.29.231.252}"
-: "${CN_USER:?请设置 CN_USER，例如 ubuntu}"
-CN_PORT="${CN_PORT:-22}"
-CN_PATH="${CN_PATH:-/var/www/site}"
+: "${CN_HOST:?请设置 CN_HOST，例如 mismiaow.icu}"
+CN_USER="${CN_USER:-<user>}"
+CN_PORT="${CN_PORT:-<port>}"
+CN_PATH="${CN_PATH:-<nginx-root>}"
 CN_KEY="${CN_KEY:-$HOME/.ssh/<deploy-key>}"
+DEPLOY_VIA="${DEPLOY_VIA:-auto}"
 
 MODE="${1:-dry-run}"
 if [[ "$MODE" != "--apply" && "$MODE" != "dry-run" ]]; then
@@ -28,16 +28,46 @@ if [[ "$MODE" != "--apply" && "$MODE" != "dry-run" ]]; then
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[[ -d "$ROOT/dist" ]] || { echo "dist/ 不存在，先跑 python3 scripts/build_cn.py" >&2; exit 1; }
+if [[ ! -d "$ROOT/dist" ]]; then
+  echo "dist/ 不存在，先跑 python3 scripts/build_cn.py" >&2
+  exit 1
+fi
+
+use_tssh=0
+case "$DEPLOY_VIA" in
+  tssh) use_tssh=1 ;;
+  rsync) use_tssh=0 ;;
+  auto) [[ -f "$CN_KEY" ]] || use_tssh=1 ;;
+  *) echo "DEPLOY_VIA 只能是 auto / rsync / tssh" >&2; exit 2 ;;
+esac
+
+if ((use_tssh)); then
+  command -v tssh >/dev/null || { echo "没有密钥，也没装 tssh" >&2; exit 1; }
+  if [[ "$MODE" == "dry-run" ]]; then
+    echo "== 演练（tssh）：先把 dist/ 打包，再解到 $CN_HOST:$CN_PATH =="
+    tar -tzf <(tar -czf - -C "$ROOT/dist" .) | head -20
+    echo "..."
+    echo "确认后：bash scripts/deploy_cn.sh --apply"
+    exit 0
+  fi
+  tar -czf - -C "$ROOT/dist" . \
+    | tssh "$CN_HOST" -- "mkdir -p '$CN_PATH' && tar -xzf - -C '$CN_PATH'"
+  echo "已推送。检查 https://mismiaow.icu/ 底部备案信息。"
+  exit 0
+fi
+
+: "${CN_USER:?rsync 模式需要 CN_USER}" "${CN_PORT:?}"
 [[ -f "$CN_KEY" ]] || { echo "找不到密钥 $CN_KEY" >&2; exit 1; }
 
-RSYNC=(-az --delete --human-readable --itemize-changes
+RSYNC=(-az --human-readable --itemize-changes
   --exclude '.well-known/'
   -e "ssh -i $CN_KEY -p $CN_PORT -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10")
 
 if [[ "$MODE" == "dry-run" ]]; then
-  echo "== 演练，不会改动服务器 =="
+  echo "== 演练（rsync），不会改动服务器 =="
   RSYNC+=(--dry-run)
+else
+  RSYNC+=(--delete)
 fi
 
 rsync "${RSYNC[@]}" "$ROOT/dist/" "$CN_USER@$CN_HOST:$CN_PATH/"
@@ -47,5 +77,5 @@ if [[ "$MODE" == "dry-run" ]]; then
   echo "确认无误后：bash scripts/deploy_cn.sh --apply"
 else
   echo
-  echo "已推送。到 https://mismiaow.icu/ 检查底部备案信息是否可见。"
+  echo "已推送。检查 https://mismiaow.icu/ 底部备案信息。"
 fi

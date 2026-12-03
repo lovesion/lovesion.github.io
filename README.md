@@ -59,21 +59,33 @@ python3 -m http.server 8080
 python3 scripts/build_cn.py                 # 完整镜像 → dist/
 python3 scripts/build_cn.py --without-offer # 只留笔记，不展示服务与报价
 
-CN_HOST=119.29.231.252 CN_USER=ubuntu CN_PATH=/var/www/site \
-  bash scripts/deploy_cn.sh          # 演练
-CN_HOST=119.29.231.252 CN_USER=ubuntu CN_PATH=/var/www/site \
-  bash scripts/deploy_cn.sh --apply  # 真推
+bash scripts/deploy_cn.sh           # 演练
+bash scripts/deploy_cn.sh --apply   # 真推（有密钥走 rsync，没有走 tssh）
 ```
+
+本机实际情况（2026-12-03 核对）：
+
+| 项 | 值 |
+|---|---|
+| 主机 | `mismiaow.icu:<port>`，用户 `<user>` |
+| nginx root | `<nginx-root>`（配置在 `/etc/nginx/conf.d/index.conf`） |
+| 证书 | `/etc/pki/nginx/server.crt`（已覆盖该域名） |
+| 传输 | `tssh`（密码由 tssh 托管，无部署密钥） |
 
 ### 一次性准备（服务器侧）
 
-1. 本机已生成 `~/.ssh/<deploy-key>`（私钥）与 `.pub`（公钥）。
-2. 公钥追加到服务器：`ssh-copy-id -i ~/.ssh/<deploy-key>.pub <user>@119.29.231.252`
-3. 部署用户能写 web 根目录：`sudo chown -R <user>:<user> /var/www/site`
-   （先用 `nginx -T | grep -E 'root|server_name'` 确认实际路径）
-4. 确认证书覆盖 `mismiaow.icu` 与 `www.mismiaow.icu`。
+`<nginx-root>` 原本属于 root，部署账号没有写权限。执行一次即可（只需一次）：
+
+```bash
+sudo chown <user>:<user> <nginx-root>
+```
+
+之后每次部署都不再需要 sudo。若想保留 root 所有，改为把文件放进去后 `sudo rsync`。
 
 ### 自动部署（GitHub Actions）
+
+> 注意：服务器 SSH 在 **<port>**，且安全组按 IP 限制，GitHub Actions 的出口 IP 不固定，大概率连不上。
+> 这条流水线留着当「构建检查」用，实际部署用本地 `deploy_cn.sh`。
 
 `.github/workflows/deploy-cn.yml` 在 push 到 main 时自动构建并 rsync。需要在仓库里配置：
 
