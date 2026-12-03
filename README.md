@@ -64,14 +64,39 @@ bash scripts/deploy_cn.sh --apply
 
 ## 评论
 
-用 giscus（基于 GitHub Discussions），配置写在各文章页的 `<script>` 里：
+自建 [Artalk](https://artalk.js.org/) v2.10.1，跑在 `mismiaow.icu` 那台机器上，SQLite 存储。
 
-- repo: `lovesion/lovesion.github.io`
-- category: `General`
+| 项 | 值 |
+|---|---|
+| 服务 | `~/artalk/artalk`，监听 `127.0.0.1:23366` |
+| 配置 | `~/artalk/artalk.yml` |
+| 数据 | `~/artalk/data/artalk.db` |
+| 管理员 | `lovesion`，密码见 `~/artalk/ADMIN.txt`（改完密码记得删） |
+| 对外路径 | `/comments/`（nginx 反代） |
+| 前端 | `assets/vendor/Artalk.{iife.js,css}`，自托管，不走 CDN |
+| 守护 | crontab `@reboot` + 每 5 分钟探活 |
 
-**需要一次性在仓库上安装 [giscus App](https://github.com/apps/giscus)**，否则评论框会提示未安装。装完不用改任何代码。
+**审核策略：全人工，先审后发。** `moderator.pending_default: true`，新评论一律进待审队列，管理员在后台点通过才展示。没有接入任何 AI 或自动放行——评论量小的时候人工最快，等真有人气了再说。
 
-国内读者访问 giscus.app 可能偏慢；如果以后评论区活跃起来，可以换成自建 Waline（服务端在这台机器上，需要一次 nginx 配置）。
+常用操作：
+
+```bash
+# 后台
+open https://mismiaow.icu/comments/
+
+# 重启
+pkill -f "artalk server"; cd ~/artalk && setsid -f ./artalk server -w ~/artalk -c ./artalk.yml >> data/stdout.log 2>&1
+
+# 看日志
+tail -f ~/artalk/data/artalk.log
+
+# 直接查待审
+sqlite3 ~/artalk/data/artalk.db "select id,nick,content from comments where is_pending=1;"
+```
+
+nginx 反代由 `~/artalk/apply-nginx.sh` 一次性写入（带备份与失败回滚）。
+
+国内读者访问 giscus 会很慢，所以没用它；Artalk 走自己的域名，国内直连。
 
 ## 纪律
 
