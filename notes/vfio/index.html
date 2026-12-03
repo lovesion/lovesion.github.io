@@ -9,6 +9,7 @@
 <meta name="tags" content="VFIO, libvirt">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
 </head>
 <body>
 <header class="site">
@@ -75,23 +76,25 @@
   </ul>
   <section class="comments">
     <h2>评论</h2>
-    <script src="https://giscus.app/client.js"
-            data-repo="lovesion/lovesion.github.io"
-            data-repo-id="R_kgDOWFFolw"
-            data-category="General"
-            data-category-id="DIC_kwDOWFFol84DMjDd"
-            data-mapping="pathname"
-            data-strict="0"
-            data-reactions-enabled="1"
-            data-emit-metadata="0"
-            data-input-position="top"
-            data-theme="dark_dimmed"
-            data-lang="zh-CN"
-            data-loading="lazy"
-            crossorigin="anonymous"
-            async></script>
-    <noscript><p>评论区需要 JavaScript。</p></noscript>
-    <p class="note">评论由 GitHub Discussions 提供。没有账号也可以<a href="https://github.com/lovesion/lovesion.github.io/discussions">直接去 Discussions 看</a>。</p>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
   </section>
 </article>
 </main>
