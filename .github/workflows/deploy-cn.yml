@@ -27,10 +27,7 @@ jobs:
           python-version: "3.12"
 
       - name: 构建国内镜像
-        run: |
-          ARGS=""
-          if [ "${{ inputs.without_offer }}" = "true" ]; then ARGS="--without-offer"; fi
-          python3 scripts/build_cn.py $ARGS
+        run: python3 scripts/build_cn.py
 
       - name: 未配置完整密钥则跳过
         if: env.SSH_HOST == '' || env.SSH_USER == '' || env.SSH_KEY == ''

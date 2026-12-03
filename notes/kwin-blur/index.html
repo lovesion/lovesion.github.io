@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KWin 每天刷五千行 GL 报错，最后定位到 blur.cpp 的一个零尺寸纹理</title>
 <meta name="description" content="Plasma 6 Wayland 分数缩放下，KWin 模糊特效把降采样纹理算成 0×0，导致 GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT 刷屏。从 journald 到源码行的完整归因。">
+<meta name="date" content="2026-12-03">
+<meta name="tags" content="KWin, Wayland">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../assets/style.css">
 </head>
@@ -12,10 +14,9 @@
 <header class="site">
   <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
   <nav>
-    <a href="../../#services">能接什么</a>
-    <a href="../">笔记</a>
-    <a href="../../#how">流程</a>
-    <a href="../../#contact">联系</a>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
   </nav>
 </header>
 
@@ -75,13 +76,31 @@ auto texture = GLTexture::allocate(textureFormat, clamped);</code></pre>
     <li>分数缩放 + 小窗口 + 多层降采样 = 尺寸归零，这是通用模式，不只 blur</li>
     <li>0×0 纹理不会让 GPU 报错，因为它在 CPU 校验就被拦下了</li>
   </ul>
-
-  <p class="post-cta">有类似的 Wayland / KDE 问题，可以<a href="../../#contact">开个 issue</a>，写清发行版、硬件和现象。</p>
+  <section class="comments">
+    <h2>评论</h2>
+    <script src="https://giscus.app/client.js"
+            data-repo="lovesion/lovesion.github.io"
+            data-repo-id="R_kgDOWFFolw"
+            data-category="General"
+            data-category-id="DIC_kwDOWFFol84DMjDd"
+            data-mapping="pathname"
+            data-strict="0"
+            data-reactions-enabled="1"
+            data-emit-metadata="0"
+            data-input-position="top"
+            data-theme="dark_dimmed"
+            data-lang="zh-CN"
+            data-loading="lazy"
+            crossorigin="anonymous"
+            async></script>
+    <noscript><p>评论区需要 JavaScript。</p></noscript>
+    <p class="note">评论由 GitHub Discussions 提供。没有账号也可以<a href="https://github.com/lovesion/lovesion.github.io/discussions">直接去 Discussions 看</a>。</p>
+  </section>
 </article>
 </main>
 
 <footer class="site">
-  <p>只做你机器上、你授权下的操作。破坏性变更前先要你确认。</p>
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
   <p class="mono">lovesion.github.io</p>
 </footer>
 </body>

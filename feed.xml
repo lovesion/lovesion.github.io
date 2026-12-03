@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>lovesion</title>
+    <link>https://lovesion.github.io/</link>
+    <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Thu, 03 Dec 2026 06:50:22 +0000</lastBuildDate>
+    <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>在 Arch 上让安卓 App 变成原生 Wayland 窗口：Droidloom 的五个坑</title>
+      <link>https://lovesion.github.io/notes/droidloom/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/droidloom/</guid>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 +0000</pubDate>
+      <description>Droidloom 早期预览的安装排雷：未签名 pacman 源、必须普通用户启动、独立 netns 里 DNS 不可达、APK 2 GiB 上限、NVIDIA 需要 GPU forwarding。</description>
+    </item>
+    <item>
+      <title>KWin 每天刷五千行 GL 报错，最后定位到 blur.cpp 的一个零尺寸纹理</title>
+      <link>https://lovesion.github.io/notes/kwin-blur/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/kwin-blur/</guid>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 +0000</pubDate>
+      <description>Plasma 6 Wayland 分数缩放下，KWin 模糊特效把降采样纹理算成 0×0，导致 GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT 刷屏。从 journald 到源码行的完整归因。</description>
+    </item>
+    <item>
+      <title>VFIO 游戏虚拟机的三个暗坑：cpuset、Looking Glass 全黑、kvmfr 打不开</title>
+      <link>https://lovesion.github.io/notes/vfio/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/vfio/</guid>
+      <pubDate>Thu, 03 Dec 2026 00:00:00 +0000</pubDate>
+      <description>核显带桌面、独显直通 Windows 的长期共存配置：systemd 覆盖 cpuset、kvmfr 导致 Looking Glass 全黑、libvirt 沙箱拦住 /dev/kvmfr0。</description>
+    </item>
+  </channel>
+</rss>

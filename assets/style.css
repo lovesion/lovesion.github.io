@@ -286,3 +286,13 @@ footer.site p { margin: 0.3rem 0; }
   font-size: 0.9rem !important;
   color: var(--muted) !important;
 }
+
+/* ---------- 评论 ---------- */
+
+.comments {
+  margin-top: 3rem;
+  padding-top: 1.6rem;
+  border-top: 1px solid var(--line);
+}
+.comments .note { font-size: 0.82rem; color: var(--muted); margin-top: 0.9rem; }
+.comments noscript p { font-size: 0.9rem; color: var(--muted); }
