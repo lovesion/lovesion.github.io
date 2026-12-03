@@ -1,0 +1,52 @@
+name: deploy-cn
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      without_offer:
+        description: "只同步技术笔记，不展示服务与报价"
+        type: boolean
+        default: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      SSH_HOST: ${{ secrets.CN_SSH_HOST }}
+      SSH_USER: ${{ secrets.CN_SSH_USER }}
+      SSH_PORT: ${{ secrets.CN_SSH_PORT }}
+      SSH_KEY: ${{ secrets.CN_SSH_KEY }}
+      WEB_ROOT: ${{ secrets.CN_WEB_ROOT }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 构建国内镜像
+        run: |
+          ARGS=""
+          if [ "${{ inputs.without_offer }}" = "true" ]; then ARGS="--without-offer"; fi
+          python3 scripts/build_cn.py $ARGS
+
+      - name: 未配置完整密钥则跳过
+        if: env.SSH_HOST == '' || env.SSH_USER == '' || env.SSH_KEY == ''
+        run: echo "CN_SSH_HOST / CN_SSH_USER / CN_SSH_KEY 未配齐，只构建不部署。"
+
+      - name: 同步到服务器
+        if: env.SSH_HOST != '' && env.SSH_USER != '' && env.SSH_KEY != ''
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${SSH_PORT:-22}" "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          rsync -az --delete --exclude '.well-known/' \
+            -e "ssh -i ~/.ssh/deploy_key -p ${SSH_PORT:-22} -o StrictHostKeyChecking=accept-new" \
+            dist/ "$SSH_USER@$SSH_HOST:${WEB_ROOT:-/var/www/site}/"
+
+      - name: 自检
+        if: env.SSH_HOST != '' && env.SSH_USER != '' && env.SSH_KEY != ''
+        run: curl -sS --max-time 20 https://mismiaow.icu/ | grep -q "桂ICP备" && echo "备案信息在线"

@@ -44,6 +44,63 @@ python3 -m http.server 8080
 - [ ] 价格：跑完 3–5 单后按实际工时校准，第二个月起不再打折。
 - [ ] 可选：Cloudflare Pages 做镜像，国内访问 GitHub Pages 有时很慢。
 
+## 国内镜像（mismiaow.icu）
+
+同一份源码，两个落地：
+
+| 目标 | 地址 | 内容 |
+|---|---|---|
+| GitHub Pages | lovesion.github.io | 完整版（服务 + 报价 + 笔记） |
+| 备案域名 | mismiaow.icu | 同步版，每页底部注入 `桂ICP备2024047026号-1` |
+
+### 手动构建与推送
+
+```bash
+python3 scripts/build_cn.py                 # 完整镜像 → dist/
+python3 scripts/build_cn.py --without-offer # 只留笔记，不展示服务与报价
+
+CN_HOST=119.29.231.252 CN_USER=ubuntu CN_PATH=/var/www/site \
+  bash scripts/deploy_cn.sh          # 演练
+CN_HOST=119.29.231.252 CN_USER=ubuntu CN_PATH=/var/www/site \
+  bash scripts/deploy_cn.sh --apply  # 真推
+```
+
+### 一次性准备（服务器侧）
+
+1. 本机已生成 `~/.ssh/<deploy-key>`（私钥）与 `.pub`（公钥）。
+2. 公钥追加到服务器：`ssh-copy-id -i ~/.ssh/<deploy-key>.pub <user>@119.29.231.252`
+3. 部署用户能写 web 根目录：`sudo chown -R <user>:<user> /var/www/site`
+   （先用 `nginx -T | grep -E 'root|server_name'` 确认实际路径）
+4. 确认证书覆盖 `mismiaow.icu` 与 `www.mismiaow.icu`。
+
+### 自动部署（GitHub Actions）
+
+`.github/workflows/deploy-cn.yml` 在 push 到 main 时自动构建并 rsync。需要在仓库里配置：
+
+| Secret | 值 |
+|---|---|
+| `CN_SSH_HOST` | `119.29.231.252` |
+| `CN_SSH_USER` | 服务器登录用户 |
+| `CN_SSH_PORT` | `22`（默认） |
+| `CN_SSH_KEY` | `~/.ssh/<deploy-key>` 的**私钥全文** |
+| `CN_WEB_ROOT` | `/var/www/site` |
+
+```bash
+gh secret set CN_SSH_HOST -b 119.29.231.252
+gh secret set CN_SSH_USER -b <user>
+gh secret set CN_WEB_ROOT -b /var/www/site
+gh secret set CN_SSH_KEY < ~/.ssh/<deploy-key>
+```
+
+没配齐之前，工作流只构建、不部署，不会报红。
+
+### 合规注意
+
+- 备案号必须随页面展示并可点击，脚本已注入每个页面（含子页），不要手工删。
+- **域名解析不要指向 GitHub Pages**。CNAME 到 `lovesion.github.io` 会让备案接入失效；两个站各用各的域名。
+- 个人备案站不要出现经营性表述。若担心，用 `--without-offer` 构建，国内只留技术笔记。
+- 若以后有公安联网备案，在 `scripts/build_cn.py` 的 `POLICE` 里填号，会自动追加。
+
 ## 纪律
 
 - 不放真实姓名、照片、城市、公司。
