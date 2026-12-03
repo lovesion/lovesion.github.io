@@ -40,11 +40,11 @@
   <p>pacman 只认编译好的 <code>.pkg.tar.zst</code>，它<strong>不会</strong>替你编译。想让人一条命令装上二进制包，就得自己扛二进制、签名、供应链责任；想只放源码，那它就不是 pacman 源，而是 AUR 那种「克隆下来 <code>makepkg</code>」的仓库。</p>
   <p>我选后者。理由很简单：</p>
   <ul>
-    <li>不托管二进制，不用 GPG 签名，用户自己编译自己校验；</li>
+    <li>先只放源码：不托管二进制，用户自己编译自己校验；</li>
     <li>同样的 <code>PKGBUILD</code> 和 <code>.SRCINFO</code>，AUR 一开就能原样推过去；</li>
     <li>出了事是我的包写得烂，不是我的服务器被人投毒。</li>
   </ul>
-  <p>不过自己机器上还是加了个二进制频道（<code>aur.mismiaow.icu/x86_64</code>，<code>pacman -Syu</code> 能直接升级，<code>SigLevel = Optional TrustAll</code>）。对外只放源码，二进制只服务我自己。</p>
+  <p>后来还是把二进制频道也公开了（<code>aur.mismiaow.icu/x86_64</code>）：源码给想自己编的人，二进制给不想装 Rust 工具链的人。公开二进制就得对它负责，所以这个源做了 GPG 签名，<code>SigLevel = Required DatabaseOptional</code>，公钥就放在仓库首页。</p>
 
   <h2>仓库长什么样</h2>
   <p>服务器上只有静态文件，nginx 直接发：</p>
@@ -54,7 +54,8 @@
   .SRCINFO
   umbriel-settings.git/         裸仓库，dumb HTTP
   umbriel-settings-0.1.0-src.tar.gz   备用镜像
-  x86_64/                       pacman 二进制仓库（自用）</code></pre>
+  x86_64/                       pacman 二进制仓库（GPG 签名）
+  mismiaow.gpg                  仓库签名公钥</code></pre>
   <p><code>PKGBUILD</code> 的源指向 GitHub 的 tag 归档，校验和写死：</p>
 <pre><code>source=("$url/archive/v$pkgver/$pkgname-$pkgver.tar.gz")
 sha256sums=('9342b0be85eb6181fb8442eb51e522556f29e2ec8a38d6129f26f835345d078e')</code></pre>
