@@ -166,7 +166,7 @@ def iter_staged():
 
 
 def iter_history():
-    for rev in git("rev-list", "--all").decode().split():
+    for rev in git("rev-list", "--branches", "--tags").decode().split():
         short = rev[:7]
         message = git("log", "-1", "--format=%B", rev)
         yield f"commit-msg:{short}", "commit-msg", message
