@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AUR 关了四个月，我给自己搭了个源码仓库</title>
-<meta name="description" content="今天的日记：把自己写的 umbriel 设置程序开源、发现 AUR 注册冻结、于是自建 aur.mismiaow.icu 源码仓库，以及过程中踩的三个坑。">
+<meta name="description" content="把自己写的 umbriel 设置程序整理发布；AUR 账号太久没用登不上，注册又关着，于是自建源码仓库和签名二进制源。">
 <meta name="date" content="2026-12-03">
 <meta name="tags" content="Arch, AUR, Rust">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
@@ -27,60 +27,64 @@
   <h1>AUR 关了四个月，我给自己搭了个源码仓库</h1>
 
   <h2>今天干了什么</h2>
-  <p>这阵子在写一个 umbriel 的设置程序：两个界面（GTK4 图形版 + 终端 TUI），共用同一套配置读写逻辑。今天把它整理成发布包，装上之后发现启动器里搜不到它——包里没有 <code>.desktop</code>，于是补了一个 desktop 文件和一枚自绘图标。</p>
-  <p>然后把源码收拾干净，加 MIT 许可证，推到自己的 GitHub。接着理所当然地想去推 AUR。</p>
-  <p>结果 AUR 的注册页写着：</p>
+  <p>这阵子在写一个 umbriel 的设置程序，两个界面：GTK4 图形版和终端 TUI，共用同一套配置读写逻辑。今天把它整理成发布包，装上后发现启动器里搜不到——包里没有 <code>.desktop</code>，于是补了一个 desktop 文件和一枚自绘图标。</p>
+  <p>然后把源码收拾干净，加 MIT 许可证，推到自己的 GitHub。接着理所当然地想去推 AUR，结果卡在登录上：账号是有的，只是太久没用，登录信息早忘了。第一反应是干脆注册一个新的，注册页却写着：</p>
   <blockquote>
     <p>New account registration is temporarily closed</p>
   </blockquote>
-  <p>查了一下时间线：6 月因为恶意接管潮首次关掉注册，7 月 13 日短暂重开，8 月 1 日又全冻结，8 月 11 日 <code>aurweb 6.5.0</code> 恢复了 push 和 adoption——<strong>注册一直关着</strong>。到今天正好四个月，官方只说 "temporary"，没有时间表。</p>
-  <p>那就自己搭一个。</p>
+  <p>查了一下时间线：6 月因为恶意接管潮首次关掉注册，7 月 13 日短暂重开，8 月 1 日又全冻结；8 月 11 日 <code>aurweb 6.5.0</code> 恢复了 push 和 adoption，但注册一直关着。到今天正好四个月，官方只说 "temporary"，没有时间表。</p>
+  <p>找回账号不急，包总得有地方放。那就自己搭一个。</p>
 
-  <h2>先说清楚：这不是 pacman 源</h2>
-  <p>pacman 只认编译好的 <code>.pkg.tar.zst</code>，它<strong>不会</strong>替你编译。想让人一条命令装上二进制包，就得自己扛二进制、签名、供应链责任；想只放源码，那它就不是 pacman 源，而是 AUR 那种「克隆下来 <code>makepkg</code>」的仓库。</p>
-  <p>我选后者。理由很简单：</p>
+  <h2>源码仓库，还是 pacman 源</h2>
+  <p>pacman 只认编译好的 <code>.pkg.tar.zst</code>，不会替你编译。所以「自己搭个仓库」其实是两条路，责任完全不同：</p>
   <ul>
-    <li>先只放源码：不托管二进制，用户自己编译自己校验；</li>
-    <li>同样的 <code>PKGBUILD</code> 和 <code>.SRCINFO</code>，AUR 一开就能原样推过去；</li>
-    <li>出了事是我的包写得烂，不是我的服务器被人投毒。</li>
+    <li><strong>源码仓库</strong>：只放 <code>PKGBUILD</code> 和 <code>.SRCINFO</code>，用法跟 AUR 一样——clone 下来自己 <code>makepkg</code>；</li>
+    <li><strong>二进制源</strong>：托管编译好的包，别人在 <code>pacman.conf</code> 里加一段就能 <code>pacman -S</code>，签名、供应链、可用性都得自己扛。</li>
   </ul>
-  <p>后来还是把二进制频道也公开了（<code>aur.mismiaow.icu/x86_64</code>）：源码给想自己编的人，二进制给不想装 Rust 工具链的人。公开二进制就得对它负责，所以这个源做了 GPG 签名，<code>SigLevel = Required DatabaseOptional</code>，公钥就放在仓库首页。</p>
+  <p>我先只做了前者：不托管二进制，用户自己编译、自己校验；同一套 <code>PKGBUILD</code> 和 <code>.SRCINFO</code>，AUR 一开就能原样推过去。后来发现想试的人不一定装了 Rust 工具链，于是又把二进制源也公开了——源码给想自己编的人，二进制给不想装工具链的人。</p>
+  <p>公开二进制就得对它负责。包和数据库都用 GPG 签名，<code>SigLevel = Required DatabaseOptional</code>，签名私钥不放在服务器上：这样「包写得烂」和「服务器被投毒」是两件不同的事，后者至少会被签名挡住。</p>
 
   <h2>仓库长什么样</h2>
-  <p>服务器上只有静态文件，nginx 直接发：</p>
-<pre><code><nginx-root>/aur/
-  index.html                    说明页（中英双语）
-  PKGBUILD
-  .SRCINFO
-  umbriel-settings.git/         裸仓库，dumb HTTP
-  umbriel-settings-0.1.0-src.tar.gz   备用镜像
-  x86_64/                       pacman 二进制仓库（GPG 签名）
-  mismiaow.gpg                  仓库签名公钥</code></pre>
+  <p>服务器上只有静态文件，nginx 直接发；那台机器上不装 git，也不跑 <code>repo-add</code>，产物都在本地生成好再传上去。</p>
+<pre><code>.
+├── index.html                          说明页（中英双语）
+├── PKGBUILD                            一个 pkgbase，拆两个包
+├── .SRCINFO
+├── umbriel-settings.git/               裸仓库，dumb HTTP
+├── umbriel-settings-0.1.0-src.tar.gz   备用源码镜像
+├── x86_64/                             pacman 二进制源（包与数据库均签名）
+└── mismiaow.gpg                        仓库签名公钥</code></pre>
   <p><code>PKGBUILD</code> 的源指向 GitHub 的 tag 归档，校验和写死：</p>
-<pre><code>source=("$url/archive/v$pkgver/$pkgname-$pkgver.tar.gz")
-sha256sums=('9342b0be85eb6181fb8442eb51e522556f29e2ec8a38d6129f26f835345d078e')</code></pre>
-  <p>这样包本身是可验证、可移植的；服务器上的 tarball 只是国内下载慢时的备用镜像，<code>makepkg</code> 默认不碰它。</p>
+<pre><code>pkgbase=umbriel-settings
+pkgname=('umbriel-settings' 'umbriel-settings-tui')
+source=("$url/archive/v$pkgver/$pkgbase-$pkgver.tar.gz")
+sha256sums=('&lt;sha256&gt;')</code></pre>
+  <p>构建后跑 <code>cargo test</code>，一次编出两个包。服务器上那份 tarball 只是国内下载慢时的备用镜像，<code>makepkg</code> 默认不碰它。</p>
 
   <h2>三个坑</h2>
   <p><strong>一、<code>source</code> 写文件名不算数。</strong> 第一版我图省事写成本地文件名，克隆下来 <code>makepkg</code> 直接报「没有在创建目录中找到，也不是一个 URL」。必须给 URL，哪怕它就指向自己这台服务器。</p>
   <p><strong>二、服务器没装 git。</strong> 想用 dumb HTTP 提供 <code>git clone</code>，其实不需要服务器上有 git：本地 <code>git clone --bare</code> 造好仓库，跑一次 <code>git update-server-info</code>，把整个目录传上去，nginx 当静态文件发就能克隆。代价是每次更新都得重新上传对象。</p>
-  <p><strong>三、名字叫 <code>aur.</code> 有点蹭。</strong> AUR 特指「放 PKGBUILD、用户自己 makepkg」的官方仓库，我这个只是私人源码仓库。说明页第一段就写明了它不是官方 AUR，免得有人误会。</p>
+  <p><strong>三、名字叫 <code>aur.</code> 有点蹭。</strong> AUR 是官方仓库，我这个只是个人包仓库。说明页第一段就写明了它不是官方 AUR，免得有人误会。</p>
 
   <h2>怎么用</h2>
-  <p>如果你也在用 Umbriel，想要个能改全部 486 个配置项、还保留注释和排版的设置程序。两个包各管一个界面，可以只装一个：</p>
-<pre><code># 二进制（源已 GPG 签名）
+  <p>如果你也在用 Umbriel，想要个能改全部 486 个配置项、保留注释和排版的设置程序。两个包各管一个界面，可以只装一个。</p>
+  <p><strong>二进制源</strong>（已签名）：先从仓库首页导入公钥、在 <code>/etc/pacman.conf</code> 里加一段，再装包。公钥指纹也放在首页，方便核对。</p>
+<pre><code># /etc/pacman.conf
+[mismiaow]
+SigLevel = Required DatabaseOptional
+Server = https://aur.mismiaow.icu/x86_64</code></pre>
+<pre><code>sudo pacman -Sy
 sudo pacman -S umbriel-settings        # GTK4 图形界面
-sudo pacman -S umbriel-settings-tui    # 终端界面，不装 GTK
-
-# 或者自己编
-git clone https://aur.mismiaow.icu/umbriel-settings.git
+sudo pacman -S umbriel-settings-tui    # 终端界面，不装 GTK</code></pre>
+  <p><strong>源码构建</strong>：clone 下来的是包仓库（里面是 <code>PKGBUILD</code>），源码由 <code>makepkg</code> 按 <code>source</code> 从 GitHub 拉，一次编出两个包：</p>
+<pre><code>git clone https://aur.mismiaow.icu/umbriel-settings.git
 cd umbriel-settings
 makepkg -si</code></pre>
-  <p>两个界面共用一套配置读写逻辑：GTK4 图形版和终端 TUI。中文界面、保存前跑 <code>umbriel config validate</code>、写盘前留 <code>.bak</code> 备份，改坏了能退回去。</p>
-  <p>源码在 <a href="https://github.com/lovesion/umbriel-settings">GitHub</a>，仓库地址 <a href="https://aur.mismiaow.icu/">aur.mismiaow.icu</a>。</p>
+  <p>两个界面功能一样，只是形态不同：中英文界面，保存前跑 <code>umbriel config validate</code>，写盘前把原文件备份成 <code>.bak</code>，改坏了能退回去；原地修改，注释和排版都保留。</p>
+  <p>源码在 <a href="https://github.com/lovesion/umbriel-settings">GitHub</a>，仓库地址 <a href="https://aur.mismiaow.icu/">aur.mismiaow.icu</a>，完整步骤都在说明页里。</p>
 
   <h2>以后</h2>
-  <p>AUR 什么时候开不知道，信号只看 <code>aur-general</code>。开了就把同一套 <code>PKGBUILD</code> + <code>.SRCINFO</code> 推过去，一行命令的事。在那之前，这个仓库先自己用着。</p>
+  <p>AUR 什么时候开不知道，信号只看 <code>aur-general</code>。等账号找回来、注册也开了，再把同一套 <code>PKGBUILD</code> + <code>.SRCINFO</code> 推过去，一行命令的事。在那之前，先用这个仓库顶着。</p>
 
   <section class="comments">
     <h2>评论</h2>
