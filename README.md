@@ -101,6 +101,14 @@ gh secret set CN_SSH_KEY < ~/.ssh/<deploy-key>
 - 个人备案站不要出现经营性表述。若担心，用 `--without-offer` 构建，国内只留技术笔记。
 - 若以后有公安联网备案，在 `scripts/build_cn.py` 的 `POLICE` 里填号，会自动追加。
 
+### 排障
+
+- 本机到 `119.29.231.252:22` 是 filtered（安全组或端口不是 22）。用 `CN_PORT` 指定实际端口：
+  `CN_PORT=2222 bash scripts/deploy_cn.sh --apply`
+- GitHub Actions 的出口 IP 不固定，安全组若按 IP 白名单放行，Actions 基本连不上；
+  这种情况用本地 `deploy_cn.sh`，把工作流当「构建检查」用就行。
+- nginx 若配了 `expires`，改完 CSS 记得强刷或加版本号。
+
 ## 纪律
 
 - 不放真实姓名、照片、城市、公司。
