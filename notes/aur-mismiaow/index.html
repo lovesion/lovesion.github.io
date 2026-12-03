@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AUR 关了四个月，我给自己搭了个源码仓库</title>
-<meta name="description" content="今天的日记：把 umbriel 设置程序开源、发现 AUR 注册冻结、于是自建 aur.mismiaow.icu 源码仓库，以及过程中踩的三个坑。">
+<meta name="description" content="今天的日记：把自己写的 umbriel 设置程序开源、发现 AUR 注册冻结、于是自建 aur.mismiaow.icu 源码仓库，以及过程中踩的三个坑。">
 <meta name="date" content="2026-12-03">
 <meta name="tags" content="Arch, AUR, Rust">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
@@ -27,7 +27,7 @@
   <h1>AUR 关了四个月，我给自己搭了个源码仓库</h1>
 
   <h2>今天干了什么</h2>
-  <p>这阵子在写一个 umbriel 的设置程序，两个界面（GTK4 图形版 + 终端 TUI），共用同一套配置读写逻辑。今天把它整理成发布包，装上之后发现启动器里搜不到它——包里没有 <code>.desktop</code>，于是补了一个 desktop 文件和一枚自绘图标。</p>
+  <p>这阵子在写一个 umbriel 的设置程序：两个界面（GTK4 图形版 + 终端 TUI），共用同一套配置读写逻辑。今天把它整理成发布包，装上之后发现启动器里搜不到它——包里没有 <code>.desktop</code>，于是补了一个 desktop 文件和一枚自绘图标。</p>
   <p>然后把源码收拾干净，加 MIT 许可证，推到自己的 GitHub。接着理所当然地想去推 AUR。</p>
   <p>结果 AUR 的注册页写着：</p>
   <blockquote>

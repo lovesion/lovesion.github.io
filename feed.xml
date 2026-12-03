@@ -5,14 +5,14 @@
     <link>https://lovesion.github.io/</link>
     <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
     <language>zh-CN</language>
-    <lastBuildDate>Thu, 03 Dec 2026 12:01:45 +0000</lastBuildDate>
+    <lastBuildDate>Thu, 03 Dec 2026 12:05:42 +0000</lastBuildDate>
     <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <item>
       <title>AUR 关了四个月，我给自己搭了个源码仓库</title>
       <link>https://lovesion.github.io/notes/aur-mismiaow/</link>
       <guid isPermaLink="true">https://lovesion.github.io/notes/aur-mismiaow/</guid>
       <pubDate>Thu, 03 Dec 2026 00:00:00 +0000</pubDate>
-      <description>今天的日记：把 umbriel 设置程序开源、发现 AUR 注册冻结、于是自建 aur.mismiaow.icu 源码仓库，以及过程中踩的三个坑。</description>
+      <description>今天的日记：把自己写的 umbriel 设置程序开源、发现 AUR 注册冻结、于是自建 aur.mismiaow.icu 源码仓库，以及过程中踩的三个坑。</description>
     </item>
     <item>
       <title>在 Arch 上让安卓 App 变成原生 Wayland 窗口：Droidloom 的五个坑</title>
