@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>远程 Linux 排障 · 桌面 / 虚拟机 / 自托管 AI</title>
+<meta name="description" content="远程排障与搭建：Wayland/KDE 桌面、VFIO 显卡直通、自托管 AI 栈、Arch 打包。只共享屏幕，不露脸、不出声。先诊断，修不好退诊断费。">
+<meta property="og:title" content="远程 Linux 排障 · 桌面 / 虚拟机 / 自托管 AI">
+<meta property="og:description" content="只共享屏幕，不露脸、不出声。先诊断，能修再报价。">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="/">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="#services">能接什么</a>
+    <a href="#cases">案例</a>
+    <a href="#how">流程</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>Linux 桌面 / 虚拟机 / 自托管 AI，远程修</h1>
+    <p class="lede">
+      只共享屏幕，不露脸、不出声。先花 30 分钟诊断，能修再报价；修不好退诊断费。
+    </p>
+    <p class="meta">
+      <span class="tag">Wayland</span>
+      <span class="tag">VFIO</span>
+      <span class="tag">Arch</span>
+      <span class="tag">agent 自托管</span>
+    </p>
+  </section>
+
+  <section id="services">
+    <h2>能接什么</h2>
+    <div class="cards">
+      <article class="card">
+        <h3>VFIO 显卡直通</h3>
+        <p class="price">¥800 起 · 3–6 小时</p>
+        <p>独显直通 Windows，音频 / USB / 剪贴板 / 启动脚本全套。Looking Glass 黑屏、cpuset 被 systemd 覆盖、虚拟机多开抢宿主，这类问题我踩过。</p>
+      </article>
+      <article class="card">
+        <h3>Wayland / KDE 排障</h3>
+        <p class="price">¥300 起 · 1–2 小时</p>
+        <p>闪烁、撕裂、分数缩放、输入法、多屏、远程桌面、合成器崩溃。能定位到源码行就给源码行，给不了也给可复现的边界。</p>
+      </article>
+      <article class="card">
+        <h3>自托管 AI 栈</h3>
+        <p class="price">¥500 起 · 2–4 小时</p>
+        <p>opencode / 本地模型 / 内网穿透 / 权限门 / 定时任务。跑起来不难，难的是让它别乱删东西、别把 key 泄出去。</p>
+      </article>
+      <article class="card">
+        <h3>Arch 打包与部署</h3>
+        <p class="price">¥200 起 · 1–2 小时</p>
+        <p>AUR、私有 pacman 源、systemd 单元、早期项目的安装排雷（比如 Droidloom 这类跑在 Wayland 上的实验品）。</p>
+      </article>
+    </div>
+    <p class="note">以上是参考价。先诊断后报价，按实际工时结算，事先说清上限。</p>
+  </section>
+
+  <section id="cases">
+    <h2>做过什么</h2>
+
+    <article class="case">
+      <h3>KWin 每天刷五千行 GL 报错</h3>
+      <p>Plasma 6 Wayland + 分数缩放 1.25，日志里成对刷 <code>GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT</code>。先排除驱动（内核无错、纯 CPU 校验），再二分到模糊特效：关掉三分钟内 78 → 0。最后定位到 <code>blur.cpp</code> 里降采样尺寸 <code>backgroundRect.size() / (1 &lt;&lt; i)</code> 没有下限，小窗口 + 1.25 缩放时算出 0×0 纹理。</p>
+      <p class="result">结果：BlurStrength 15 → 5，报错归零，观感不变；上游报告已整理。</p>
+    </article>
+
+    <article class="case">
+      <h3>VFIO 游戏虚拟机，长时间共存</h3>
+      <p>核显带桌面、独显直通 Windows，宿主还要能干活。踩过三个暗坑：cpuset 被 systemd 用空值覆盖回去；<code>kvmfr</code> 模块一加载 Looking Glass 就改路导致全黑；<code>/dev/kvmfr0</code> 在 0666 下依然 <code>Operation not permitted</code>（libvirt 沙箱），最后评估收益不值得降级安全设置。</p>
+      <p class="result">结果：12 vCPU 稳定运行，多开不抢宿主；切换脚本支持 apply / rollback / status。</p>
+    </article>
+
+    <article class="case">
+      <h3>在 Arch 上让安卓 App 变成原生窗口</h3>
+      <p>Droidloom 早期预览。装完能用的路上有五个坑：未签名 pacman 源、必须用普通用户启动、Android 在独立 netns 里 DNS 不可达（不是代理问题）、APK 2 GiB 上限、NVIDIA 需要 GPU forwarding。</p>
+      <p class="result">结果：安卓 App 作为独立 Wayland 窗口可用，DNS 用独立 nft 表 DNAT，可完整回滚。</p>
+    </article>
+  </section>
+
+  <section id="how">
+    <h2>怎么合作</h2>
+    <ol class="steps">
+      <li>你发四样东西：发行版、硬件（<code>lspci -nnk</code>）、现象录屏、最近一段 <code>journalctl -b -p err</code>。</li>
+      <li>30 分钟诊断，出一段书面结论和三条可执行步骤。</li>
+      <li>能修就报价，50% 定金，说清工时上限。</li>
+      <li>屏幕共享，我操作，你在旁边看。破坏性命令先说明再执行，全程录屏。</li>
+      <li>交付：修好 + 根因说明 + 回滚步骤。7 天内同问题免费。</li>
+    </ol>
+  </section>
+
+  <section id="faq">
+    <h2>FAQ</h2>
+    <details>
+      <summary>为什么全程匿名？</summary>
+      <p>你买的是结果，不是人设。匿名意味着我不会打听与你问题无关的数据，不推销，不拍视频，不把你的排查过程当素材。</p>
+    </details>
+    <details>
+      <summary>怎么付款？</summary>
+      <p>诊断后报价，50% 定金，支付宝或微信。不成功不收费（诊断费除外）。</p>
+    </details>
+    <details>
+      <summary>修不好怎么办？</summary>
+      <p>退诊断费，给你一份书面结论。你拿着这份结论去别处，也能少走弯路。</p>
+    </details>
+    <details>
+      <summary>能开发票吗？</summary>
+      <p>暂时不能。个人服务，只提供收款凭证。</p>
+    </details>
+    <details>
+      <summary>哪些不做？</summary>
+      <p>数据恢复、反作弊绕过、生产环境变更、需要备案的公众生成式 AI 服务。也不碰公司资产——除非你有明确授权。</p>
+    </details>
+  </section>
+
+  <section id="contact">
+    <h2>联系</h2>
+    <p>开一个 issue，写清环境与现象。公开留痕，对双方都省事。</p>
+    <p><a class="btn" href="https://github.com/lovesion/lovesion.github.io/issues/new">提交一个问题 →</a></p>
+    <p class="note">其他渠道见 <a href="https://github.com/lovesion">GitHub 主页</a>。回复通常在 12 小时内。</p>
+  </section>
+</main>
+
+<footer class="site">
+  <p>只做你机器上、你授权下的操作。破坏性变更前先要你确认。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>
