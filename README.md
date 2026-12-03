@@ -76,16 +76,35 @@ bash scripts/deploy_cn.sh --apply
 | 前端 | `assets/vendor/Artalk.{iife.js,css}`，自托管，不走 CDN |
 | 守护 | crontab `@reboot` + 每 5 分钟探活 |
 
-**审核策略：全人工，先审后发。** `moderator.pending_default: true`，新评论一律进待审队列，管理员在后台点通过才展示。没有接入任何 AI 或自动放行——评论量小的时候人工最快，等真有人气了再说。
+**审核策略：全人工，先审后发。** `moderator.pending_default: true`，新评论一律进待审队列，管理员在后台点通过才展示。没有接入任何 AI 或自动放行。
+
+配置里有四个坑，改配置时别踩：
+
+| 配置 | 值 | 为什么 |
+|---|---|---|
+| `login_timeout` | `604800` | **不写默认 0**，签发的 token 一秒就过期，表现为「登录成功但所有管理接口 403」 |
+| `auth.enabled` | `false` | 开了会加载鉴权插件，评论框变成「登录」按钮，读者没法匿名发言 |
+| `auth.anonymous` | `true` | 允许匿名（填昵称邮箱）；仍然先审后发 |
+| `captcha.action_limit` | `3` | 同一 IP 连续 3 次操作后要求图片验证码 |
+
+管理员只存数据库（bcrypt），配置文件里**不写** `admin_users` 明文密码。创建/重置：
+
+```bash
+cd ~/artalk
+./artalk admin -w ~/artalk -c ./artalk.yml \
+  --name lovesion --email lovesion@users.noreply.github.com --password '新密码'
+```
+
+**改完密码必须重启**，并且删掉 `ADMIN.txt`。
 
 常用操作：
 
 ```bash
-# 后台
-open https://mismiaow.icu/comments/
+# 后台（登录后审核评论）
+https://mismiaow.icu/comments/
 
 # 重启
-pkill -f "artalk server"; cd ~/artalk && setsid -f ./artalk server -w ~/artalk -c ./artalk.yml >> data/stdout.log 2>&1
+pkill -x artalk; cd ~/artalk && setsid -f ./artalk server -w ~/artalk -c ./artalk.yml >> data/stdout.log 2>&1
 
 # 看日志
 tail -f ~/artalk/data/artalk.log
@@ -94,7 +113,10 @@ tail -f ~/artalk/data/artalk.log
 sqlite3 ~/artalk/data/artalk.db "select id,nick,content from comments where is_pending=1;"
 ```
 
-nginx 反代由 `~/artalk/apply-nginx.sh` 一次性写入（带备份与失败回滚）。
+nginx 反代两条，由 `~/artalk/apply-nginx.sh` 与 `~/artalk/apply-nginx-api.sh` 一次性写入（带备份与失败回滚）：
+
+- `/comments/` → `127.0.0.1:23366/`（后台页面与控件 API）
+- `/api/v2/` → `127.0.0.1:23366/api/v2/`（后台前端写死了绝对路径，必须单独转发）
 
 国内读者访问 giscus 会很慢，所以没用它；Artalk 走自己的域名，国内直连。
 
