@@ -67,8 +67,13 @@ sha256sums=('9342b0be85eb6181fb8442eb51e522556f29e2ec8a38d6129f26f835345d078e')<
   <p><strong>三、名字叫 <code>aur.</code> 有点蹭。</strong> AUR 特指「放 PKGBUILD、用户自己 makepkg」的官方仓库，我这个只是私人源码仓库。说明页第一段就写明了它不是官方 AUR，免得有人误会。</p>
 
   <h2>怎么用</h2>
-  <p>如果你也在用 Umbriel，想要个能改全部 486 个配置项、还保留注释和排版的设置程序：</p>
-<pre><code>git clone https://aur.mismiaow.icu/umbriel-settings.git
+  <p>如果你也在用 Umbriel，想要个能改全部 486 个配置项、还保留注释和排版的设置程序。两个包各管一个界面，可以只装一个：</p>
+<pre><code># 二进制（源已 GPG 签名）
+sudo pacman -S umbriel-settings        # GTK4 图形界面
+sudo pacman -S umbriel-settings-tui    # 终端界面，不装 GTK
+
+# 或者自己编
+git clone https://aur.mismiaow.icu/umbriel-settings.git
 cd umbriel-settings
 makepkg -si</code></pre>
   <p>两个界面共用一套配置读写逻辑：GTK4 图形版和终端 TUI。中文界面、保存前跑 <code>umbriel config validate</code>、写盘前留 <code>.bak</code> 备份，改坏了能退回去。</p>
