@@ -44,6 +44,7 @@
     <li>同样的 <code>PKGBUILD</code> 和 <code>.SRCINFO</code>，AUR 一开就能原样推过去；</li>
     <li>出了事是我的包写得烂，不是我的服务器被人投毒。</li>
   </ul>
+  <p>不过自己机器上还是加了个二进制频道（<code>aur.mismiaow.icu/x86_64</code>，<code>pacman -Syu</code> 能直接升级，<code>SigLevel = Optional TrustAll</code>）。对外只放源码，二进制只服务我自己。</p>
 
   <h2>仓库长什么样</h2>
   <p>服务器上只有静态文件，nginx 直接发：</p>
@@ -52,7 +53,8 @@
   PKGBUILD
   .SRCINFO
   umbriel-settings.git/         裸仓库，dumb HTTP
-  umbriel-settings-0.1.0-src.tar.gz   备用镜像</code></pre>
+  umbriel-settings-0.1.0-src.tar.gz   备用镜像
+  x86_64/                       pacman 二进制仓库（自用）</code></pre>
   <p><code>PKGBUILD</code> 的源指向 GitHub 的 tag 归档，校验和写死：</p>
 <pre><code>source=("$url/archive/v$pkgver/$pkgname-$pkgver.tar.gz")
 sha256sums=('9342b0be85eb6181fb8442eb51e522556f29e2ec8a38d6129f26f835345d078e')</code></pre>
