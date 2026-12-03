@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VFIO 游戏虚拟机的三个暗坑：cpuset、Looking Glass 全黑、kvmfr 打不开</title>
+<meta name="description" content="核显带桌面、独显直通 Windows 的长期共存配置：systemd 覆盖 cpuset、kvmfr 导致 Looking Glass 全黑、libvirt 沙箱拦住 /dev/kvmfr0。">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../#services">能接什么</a>
+    <a href="../">笔记</a>
+    <a href="../../#how">流程</a>
+    <a href="../../#contact">联系</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-03 · VFIO · libvirt · 约 7 分钟</p>
+  <h1>VFIO 游戏虚拟机的三个暗坑</h1>
+
+  <h2>背景</h2>
+  <p>核显带桌面，独显直通给 Windows。用途很具体：同时多开网游 + 挂机，宿主还要能干活，所以不是「跑个分」那种配置，是<strong>长时间共存</strong>。</p>
+  <p>配置思路：12 vCPU（6 物理核 × 2 超线程），emulatorpin 固定到 12–13，宿主 cpuset 留 14–23。</p>
+
+  <h2>坑一：systemd 会把 cpuset 悄悄改回去</h2>
+  <p>直接把 cpuset 写进 cgroupfs，能生效，然后过一会儿就没了——systemd 用它自己记的空值覆盖回去。</p>
+  <p>两个错误做法：</p>
+  <ul>
+    <li>写 cgroupfs 不管持久化 → 被覆盖</li>
+    <li><code>systemctl set-property</code> → 在这台机器上直接挂死，连 <code>CPUWeight</code> 都超时</li>
+  </ul>
+  <p>最后的做法：</p>
+  <ol>
+    <li><code>/etc/libvirt/hooks/qemu</code> 在 VM 启动时设置 cpuset</li>
+    <li>一个 60 秒的 <code>vm-cpuset-sync.timer</code> 兜底，发现被改回去就重新写</li>
+    <li>两个脚本 + 一个 <code>apply / rollback / status</code> 的切换器，改之前先存一份原始 XML</li>
+  </ol>
+  <p><strong>经验</strong>：cgroup v2 下，任何「手写 cgroupfs」的方案都要假设有别的进程在改它。要么用 systemd 认的接口，要么加定时对账。</p>
+
+  <h2>坑二：Looking Glass 全黑，因为 kvmfr 一加载它就换路</h2>
+  <p>现象：客户端连上，画面全黑，提示 <code>transport source 不可用</code>。</p>
+  <p>原因很反直觉：<strong>只要 <code>kvmfr</code> 模块加载了，Looking Glass 就会优先用 <code>/dev/kvmfr0</code></strong>，哪怕你的 VM 的 ivshmem 还挂在 <code>/dev/shm</code> 上。模块在、设备在，但 VM 没用它，于是取不到帧。</p>
+  <p>解法：在 <code>client.ini</code> 里写死，不许它自动选：</p>
+<pre><code>lgmp:shmDevice = /dev/shm/looking-glass</code></pre>
+  <p>顺带一个急救脚本：LG 黑屏时重置 IDD 设备 + 重启客户端，比重启 VM 快得多。</p>
+
+  <h2>坑三：kvmfr 本身打不开</h2>
+<pre><code>can't open backing store /dev/kvmfr0 for guest RAM: Operation not permitted</code></pre>
+  <p>排查过、都不是：设备权限 0666 没问题，普通用户 <code>open</code> + <code>mmap</code> 手动测也正常，<code>libvirt-qemu</code> 在 <code>kvm</code> 组里。</p>
+  <p>剩下的嫌疑是 libvirt 的沙箱（seccomp / Landlock）。要验证得全局降级 <code>qemu.conf</code> 的安全设置，收益只有宿主约 0.1 核——<strong>所以最后没做</strong>，把 kvmfr 留档不用。</p>
+  <p>这里的原则：<strong>为了 0.1 核去拆掉沙箱，不划算。</strong> 能不用就不用。</p>
+
+  <h2>几个小的，但会浪费你一晚上</h2>
+  <ul>
+    <li>内核模块要用 clang 编：<code>make LLVM=1</code>。本机内核是 clang 23 编的，gcc 编出来的模块加载不上。</li>
+    <li>无线鼠标回报率会显著影响 VM 内手感，宿主侧先确认真实 polling rate，再调 VM。</li>
+    <li>改完可执行脚本记得 <code>chmod +x</code>——有些「安全」的写文件工具会把权限重置成 644，脚本静默不执行。</li>
+    <li>多开场景下，「12 vCPU 一定比 6 vCPU 快」是错的：超线程争抢 + 宿主被挤，实测帧率反而可能掉。<strong>先测再加。</strong></li>
+  </ul>
+
+  <h2>检查清单</h2>
+  <ul class="checklist">
+    <li>cpuset 有持久化 + 对账机制吗</li>
+    <li>Looking Glass 的 transport 是写死的还是自动选的</li>
+    <li>kvmfr 模块加载了但没用到？那就是全黑的来源</li>
+    <li>内核模块和内核是同一个编译器编的吗</li>
+    <li>加 vCPU 之前，先有基线数据</li>
+  </ul>
+
+  <p class="post-cta">直通卡在某一步、或者 Looking Glass 黑屏，可以<a href="../../#contact">开个 issue</a>，附 <code>lspci -nnk</code> 和 VM 的 XML。</p>
+</article>
+</main>
+
+<footer class="site">
+  <p>只做你机器上、你授权下的操作。破坏性变更前先要你确认。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>

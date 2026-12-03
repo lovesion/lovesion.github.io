@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KWin 每天刷五千行 GL 报错，最后定位到 blur.cpp 的一个零尺寸纹理</title>
+<meta name="description" content="Plasma 6 Wayland 分数缩放下，KWin 模糊特效把降采样纹理算成 0×0，导致 GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT 刷屏。从 journald 到源码行的完整归因。">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../#services">能接什么</a>
+    <a href="../">笔记</a>
+    <a href="../../#how">流程</a>
+    <a href="../../#contact">联系</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-03 · KWin · Wayland · 约 8 分钟</p>
+  <h1>KWin 每天刷五千行 GL 报错，最后定位到 blur.cpp 的一个零尺寸纹理</h1>
+
+  <h2>现象</h2>
+  <p>Plasma 6 Wayland 会话，日志里成对出现：</p>
+<pre><code>kwin_wayland: Invalid framebuffer status: "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT"
+kwin_wayland: Failed to create an offscreen framebuffer</code></pre>
+  <p>一次开机 5332 行，另一次 521 行，只要屏幕上有可模糊的窗口就持续增长。第一反应是核显驱动炸了——<strong>不是</strong>。</p>
+
+  <h2>环境</h2>
+  <ul>
+    <li>CachyOS，内核 7.3.6，Plasma 6.8.3 Wayland，kwin 6.8.3</li>
+    <li>Intel Alder Lake-HX 核显（UHD 770），i915，Mesa 26.3.1</li>
+    <li>主屏分数缩放 <strong>1.25</strong></li>
+  </ul>
+
+  <h2>先确定「谁在报错」</h2>
+  <p>三个动作，十分钟：</p>
+  <ol>
+    <li><code>journalctl</code> 看 JSON 字段：<code>QT_CATEGORY = kwin_effect_blur</code>。日志来自 <code>src/plugins/blur/blur.cpp</code>，不是 i915。</li>
+    <li>关掉模糊特效再看：报错在三分钟内从 78 条掉到 <strong>0</strong>，重新打开又回来。</li>
+    <li>内核侧全程无错。<code>glCheckFramebufferStatus</code> 是纯 CPU 校验，根本没提交到 GPU。</li>
+  </ol>
+  <p>这一步很关键：<strong>先确定谁在报错，再谈为什么报错</strong>。很多人卡在换内核、换 Mesa、刷 BIOS 上，因为默认「GL 报错 = 驱动问题」。</p>
+
+  <h2>根因</h2>
+  <p>kwin 6.8.3 的 dual-Kawase 降采样，纹理尺寸是这么算的：</p>
+<pre><code>auto texture = GLTexture::allocate(textureFormat,
+                                   backgroundRect.size() / (1 &lt;&lt; i));   // 没有下限</code></pre>
+  <p><code>QSize::operator/</code> 是逐轴整数除法。当 <code>backgroundRect</code> 某一轴小于 <code>2^i</code> 时，该轴直接变成 <strong>0</strong>：分配出 0×0 的纹理 → attach 到 FBO → <code>glCheckFramebufferStatus</code> 返回 <code>GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT</code> → 打印那两行 → <code>return</code>。</p>
+  <p>触发条件是三个因素叠加，缺一不可：</p>
+  <ul>
+    <li>模糊层数够多（<code>BlurStrength</code> 默认 15 → 4 层降采样，尺寸最狠除以 16）</li>
+    <li>模糊区域在某一轴很小（细长装饰条、小窗口）</li>
+    <li>分数缩放 1.25 让「逻辑尺寸 × 1.25」取整后更容易掉到 1 以下</li>
+  </ul>
+  <p>这也解释了为什么它「不是必现」：冷启动后窗口首次绘制时最容易命中，开关一次模糊让窗口状态重建，之后就不刷了。</p>
+
+  <h2>缓解与修复</h2>
+  <p><strong>用户侧（立刻可用）</strong>：<code>kwinrc</code> 里把 <code>[Effect-blur] BlurStrength</code> 从 15 降到 5。层数 4→2，阈值抬高，模糊观感基本没变，报错归零。</p>
+  <p><strong>代码侧（正解）</strong>：给尺寸加下限，或者在缩到 1 之后终止迭代：</p>
+<pre><code>const QSize texSize = backgroundRect.size() / (1 &lt;&lt; i);
+const QSize clamped = texSize.expandedTo(QSize(1, 1));
+auto texture = GLTexture::allocate(textureFormat, clamped);</code></pre>
+  <p>另外建议对这条 <code>qCWarning</code> 做限流——它每次重绘都可能打印，日志能被它刷爆。</p>
+  <p>已按 KDE Bugzilla 的格式整理成英文报告（含 journald 字段、代码位置、最小复现），等账号下来就提交。</p>
+
+  <h2>给后来者的检查清单</h2>
+  <ul class="checklist">
+    <li>先看 <code>QT_CATEGORY</code>，确定是哪个 effect 在报</li>
+    <li>用「关掉特效 → 报错归零」二分，别先怀疑驱动</li>
+    <li>分数缩放 + 小窗口 + 多层降采样 = 尺寸归零，这是通用模式，不只 blur</li>
+    <li>0×0 纹理不会让 GPU 报错，因为它在 CPU 校验就被拦下了</li>
+  </ul>
+
+  <p class="post-cta">有类似的 Wayland / KDE 问题，可以<a href="../../#contact">开个 issue</a>，写清发行版、硬件和现象。</p>
+</article>
+</main>
+
+<footer class="site">
+  <p>只做你机器上、你授权下的操作。破坏性变更前先要你确认。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>

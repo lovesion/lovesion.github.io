@@ -144,6 +144,8 @@ h3 { font-size: 1.02rem; margin: 0 0 0.35rem; font-weight: 600; }
 }
 .case:first-of-type { border-top: 0; padding-top: 0; }
 .case p { margin: 0.6rem 0; font-size: 0.94rem; color: #a8b0bc; }
+.case h3 a { color: var(--fg); }
+.case h3 a:hover { color: var(--accent); border-bottom-color: var(--accent-dim); }
 .case .result {
   color: var(--fg);
   font-size: 0.88rem;
@@ -200,4 +202,73 @@ footer.site p { margin: 0.3rem 0; }
   .hero { margin-top: 3rem; }
   section { margin-top: 3.5rem; }
   nav { gap: 0.8rem; font-size: 0.8rem; }
+}
+
+/* ---------- 笔记 ---------- */
+
+.hero-sm { margin-top: 4rem; }
+.hero-sm h1 { font-size: clamp(1.6rem, 4vw, 2rem); margin-bottom: 0.8rem; }
+
+.post-list { list-style: none; padding: 0; margin: 0; }
+.post-list li { border-top: 1px solid var(--line); }
+.post-list li:first-child { border-top: 0; }
+.post-list a { display: block; padding: 1.2rem 0; border: 0; }
+.post-list a:hover .post-title { color: var(--accent); }
+.post-title { display: block; font-size: 1.02rem; color: var(--fg); margin-bottom: 0.25rem; }
+.post-desc { display: block; font-size: 0.88rem; color: var(--muted); margin-bottom: 0.3rem; }
+
+.post { margin-top: 2.2rem; }
+.post h1 { font-size: clamp(1.45rem, 4vw, 1.95rem); margin-bottom: 0.5rem; }
+.post-meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+  margin: 0 0 1.2rem;
+  font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
+}
+.post h2 {
+  font-size: 1.12rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--fg);
+  border-bottom: 0;
+  padding: 0;
+  margin: 2.3rem 0 0.8rem;
+}
+.post p, .post li { color: #b9c0cb; font-size: 0.95rem; }
+.post strong { color: var(--fg); }
+.post ul, .post ol { padding-left: 1.25rem; }
+.post li { margin: 0.35rem 0; }
+.post li::marker { color: var(--accent-dim); }
+.post pre {
+  background: #0f1318;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent-dim);
+  border-radius: 6px;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+.post pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 1em;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.post .checklist { list-style: none; padding-left: 0; }
+.post .checklist li::before {
+  content: "[ ]";
+  font-family: ui-monospace, monospace;
+  color: var(--accent);
+  margin-right: 0.6rem;
+  font-size: 0.82em;
+}
+.post-cta {
+  margin-top: 2.6rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem !important;
+  color: var(--muted) !important;
 }

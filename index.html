@@ -16,6 +16,7 @@
   <a class="brand" href="/">lovesion<span class="dot">.</span></a>
   <nav>
     <a href="#services">能接什么</a>
+    <a href="notes/">笔记</a>
     <a href="#cases">案例</a>
     <a href="#how">流程</a>
     <a href="#faq">FAQ</a>
@@ -67,19 +68,19 @@
     <h2>做过什么</h2>
 
     <article class="case">
-      <h3>KWin 每天刷五千行 GL 报错</h3>
+      <h3><a href="notes/kwin-blur/">KWin 每天刷五千行 GL 报错</a></h3>
       <p>Plasma 6 Wayland + 分数缩放 1.25，日志里成对刷 <code>GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT</code>。先排除驱动（内核无错、纯 CPU 校验），再二分到模糊特效：关掉三分钟内 78 → 0。最后定位到 <code>blur.cpp</code> 里降采样尺寸 <code>backgroundRect.size() / (1 &lt;&lt; i)</code> 没有下限，小窗口 + 1.25 缩放时算出 0×0 纹理。</p>
       <p class="result">结果：BlurStrength 15 → 5，报错归零，观感不变；上游报告已整理。</p>
     </article>
 
     <article class="case">
-      <h3>VFIO 游戏虚拟机，长时间共存</h3>
+      <h3><a href="notes/vfio/">VFIO 游戏虚拟机，长时间共存</a></h3>
       <p>核显带桌面、独显直通 Windows，宿主还要能干活。踩过三个暗坑：cpuset 被 systemd 用空值覆盖回去；<code>kvmfr</code> 模块一加载 Looking Glass 就改路导致全黑；<code>/dev/kvmfr0</code> 在 0666 下依然 <code>Operation not permitted</code>（libvirt 沙箱），最后评估收益不值得降级安全设置。</p>
       <p class="result">结果：12 vCPU 稳定运行，多开不抢宿主；切换脚本支持 apply / rollback / status。</p>
     </article>
 
     <article class="case">
-      <h3>在 Arch 上让安卓 App 变成原生窗口</h3>
+      <h3><a href="notes/droidloom/">在 Arch 上让安卓 App 变成原生窗口</a></h3>
       <p>Droidloom 早期预览。装完能用的路上有五个坑：未签名 pacman 源、必须用普通用户启动、Android 在独立 netns 里 DNS 不可达（不是代理问题）、APK 2 GiB 上限、NVIDIA 需要 GPU forwarding。</p>
       <p class="result">结果：安卓 App 作为独立 Wayland 窗口可用，DNS 用独立 nft 表 DNAT，可完整回滚。</p>
     </article>

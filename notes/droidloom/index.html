@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在 Arch 上让安卓 App 变成原生 Wayland 窗口：Droidloom 的五个坑</title>
+<meta name="description" content="Droidloom 早期预览的安装排雷：未签名 pacman 源、必须普通用户启动、独立 netns 里 DNS 不可达、APK 2 GiB 上限、NVIDIA 需要 GPU forwarding。">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../#services">能接什么</a>
+    <a href="../">笔记</a>
+    <a href="../../#how">流程</a>
+    <a href="../../#contact">联系</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-03 · Arch · Wayland · 约 6 分钟</p>
+  <h1>在 Arch 上让安卓 App 变成原生 Wayland 窗口</h1>
+
+  <h2>它是什么</h2>
+  <p>Droidloom 把 Android 的用户态直接跑在 Linux 内核上（不是模拟器、不是虚拟机），每个 App 一个 <code>xdg_toplevel</code>，能被你的合成器平铺、缩放、丢到别的 workspace。图形走 DMA-BUF + syncobj，符合条件时跳过 SurfaceFlinger 自己的合成。</p>
+  <p>早期预览，Arch x86_64 / aarch64 有预编译包。<strong>能用，但默认假设你懂 Arch。</strong></p>
+
+  <h2>坑一：仓库是未签名的</h2>
+  <p>官方安装脚本往 <code>pacman.conf</code> 里加：</p>
+<pre><code>[droidloom]
+SigLevel = Never
+Server = https://denialwm.github.io/droidloom/$arch</code></pre>
+  <p><code>SigLevel = Never</code> 意味着<strong>没有任何完整性校验</strong>。这是早期预览的取舍，不是 bug，但你要知道自己接受的是什么：HTTPS + 维护者人品，仅此而已。</p>
+  <p>安装脚本会备份 <code>pacman.conf</code> 并在冲突时拒绝执行，这点做得不错。装完记得 <code>pacman -Syu --needed droidloom-runtime droidloom-image</code> 走全量升级，别做部分升级。</p>
+
+  <h2>坑二：<code>droidloomctl start</code> 不能用 root 跑</h2>
+  <p>用普通桌面用户跑。root 跑会拿不到你的 Wayland session，窗口起不来，然后你会以为是图形栈问题。</p>
+
+  <h2>坑三：Android 在独立 netns 里，DNS 直接不可用</h2>
+  <p>这是国内网络环境下最容易卡住的地方，而且报错完全不指向根因。</p>
+  <p>现象：App 里一切正常，但联网报 <code>UnknownHostException</code>。CoolApk 的 TPush 日志就是这么暴露的。</p>
+  <p>原因：Android 跑在独立 netns（<code>10.177.0.2/30</code>），DHCP 下发 <code>1.1.1.1</code> / <code>8.8.8.8</code> 作 DNS。这两个地址在你的网络里不可达。它<strong>没有</strong>走宿主代理——Android 的全局代理是 null，宿主的 Clash 也管不到这个 netns。</p>
+  <p>解法不要动系统代理，也不要去改 Clash。在宿主上把这个 netns 发出的 <code>:53</code> 查询 DNAT 到能用的 DNS：</p>
+<pre><code>nft add table ip droidloom_dns
+nft add chain ip droidloom_dns pre { type nat hook prerouting priority dstnat \; }
+nft add rule ip droidloom_dns pre ip saddr 10.177.0.0/30 udp dport 53 dnat to 223.5.5.5
+nft add rule ip droidloom_dns pre ip saddr 10.177.0.0/30 tcp dport 53 dnat to 223.5.5.5</code></pre>
+  <p>装成独立 systemd 单元，开机自启，<code>remove</code> 时只删自己的表。<strong>规则放独立 nft 表</strong>，别和 Droidloom 自己的表混在一起。</p>
+
+  <h2>坑四：APK 大小上限 2 GiB</h2>
+  <p>侧载大包（带资源的手游）会报 <code>APK must be a nonempty regular file no larger than 2 GiB</code>。</p>
+  <p>ZIP32 的目录偏移是 32 位，APK 格式本身的上限就是 4 GiB，2 GiB 只是这个守卫值。我把常量改成 <code>4 GiB - 1</code> 并同步了文档，本地打了补丁跑起来了。</p>
+
+  <h2>坑五：NVIDIA 需要 GPU forwarding</h2>
+  <p>x86_64 + NVIDIA 不是「装上就用」，要走 GPU forwarding，让 Android 的 Vulkan / GLES 跑在宿主的 NVIDIA 驱动上。安装脚本会自动探测并开启，但驱动版本不匹配时它会静默退回软件渲染——<strong>先看日志确认走的是哪条路</strong>。</p>
+
+  <h2>检查清单</h2>
+  <ul class="checklist">
+    <li>接受 <code>SigLevel = Never</code> 吗</li>
+    <li><code>droidloomctl start</code> 是普通用户跑的吗</li>
+    <li>联网失败先查 netns 的 DNS，别查代理</li>
+    <li>大 APK 看上限</li>
+    <li>NVIDIA 看日志确认是硬件路径还是软渲染</li>
+  </ul>
+
+  <p class="post-cta">装不上或者窗口行为不对，可以<a href="../../#contact">开个 issue</a>，附 <code>droidloomctl version</code> 和日志。</p>
+</article>
+</main>
+
+<footer class="site">
+  <p>只做你机器上、你授权下的操作。破坏性变更前先要你确认。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>

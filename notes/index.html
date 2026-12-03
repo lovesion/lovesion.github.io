@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>笔记 · 远程 Linux 排障</title>
+<meta name="description" content="Wayland、VFIO、Arch 与自托管 AI 的排查记录：现象、归因、可复现的解法。">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../#services">能接什么</a>
+    <a href="../notes/">笔记</a>
+    <a href="../#how">流程</a>
+    <a href="../#contact">联系</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero-sm">
+    <h1>笔记</h1>
+    <p class="lede">都是真机上踩出来的：现象、归因、能复现的解法。写下来的目的，是让你下次自己也能修。</p>
+  </section>
+
+  <section>
+    <ul class="post-list">
+      <li>
+        <a href="kwin-blur/">
+          <span class="post-title">KWin 每天刷五千行 GL 报错，最后定位到 blur.cpp 的一个零尺寸纹理</span>
+          <span class="post-desc">分数缩放 + 小窗口 + 多层降采样 → 0×0 纹理。从 journald 到源码行。</span>
+          <span class="post-meta">2026-12-03 · KWin / Wayland</span>
+        </a>
+      </li>
+      <li>
+        <a href="vfio/">
+          <span class="post-title">VFIO 游戏虚拟机的三个暗坑</span>
+          <span class="post-desc">cpuset 被 systemd 覆盖、Looking Glass 全黑、kvmfr 被沙箱拦住。</span>
+          <span class="post-meta">2026-12-03 · VFIO / libvirt</span>
+        </a>
+      </li>
+      <li>
+        <a href="droidloom/">
+          <span class="post-title">在 Arch 上让安卓 App 变成原生 Wayland 窗口</span>
+          <span class="post-desc">未签名源、netns 里的 DNS、APK 上限、NVIDIA 软渲染。</span>
+          <span class="post-meta">2026-12-03 · Arch / Wayland</span>
+        </a>
+      </li>
+    </ul>
+  </section>
+</main>
+
+<footer class="site">
+  <p>只做你机器上、你授权下的操作。破坏性变更前先要你确认。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>
