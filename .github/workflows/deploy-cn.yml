@@ -40,7 +40,7 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -p "${SSH_PORT:-22}" "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-          rsync -az --delete --exclude '.well-known/' \
+          rsync -az --delete --exclude '.well-known/' --exclude 'aur/' \
             -e "ssh -i ~/.ssh/deploy_key -p ${SSH_PORT:-22} -o StrictHostKeyChecking=accept-new" \
             dist/ "$SSH_USER@$SSH_HOST:${WEB_ROOT:-/var/www/site}/"
 

@@ -61,6 +61,7 @@ fi
 
 RSYNC=(-az --human-readable --itemize-changes
   --exclude '.well-known/'
+  --exclude 'aur/'
   -e "ssh -i $CN_KEY -p $CN_PORT -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10")
 
 if [[ "$MODE" == "dry-run" ]]; then

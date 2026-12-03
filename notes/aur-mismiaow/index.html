@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AUR 关了四个月，我给自己搭了个源码仓库</title>
+<meta name="description" content="今天的日记：把 umbriel 设置程序开源、发现 AUR 注册冻结、于是自建 aur.mismiaow.icu 源码仓库，以及过程中踩的三个坑。">
+<meta name="date" content="2026-12-03">
+<meta name="tags" content="Arch, AUR, Rust">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-03 · Arch · AUR · Rust · 约 5 分钟</p>
+  <h1>AUR 关了四个月，我给自己搭了个源码仓库</h1>
+
+  <h2>今天干了什么</h2>
+  <p>这阵子在写一个 umbriel 的设置程序，两个界面（GTK4 图形版 + 终端 TUI），共用同一套配置读写逻辑。今天把它整理成发布包，装上之后发现启动器里搜不到它——包里没有 <code>.desktop</code>，于是补了一个 desktop 文件和一枚自绘图标。</p>
+  <p>然后把源码收拾干净，加 MIT 许可证，推到自己的 GitHub。接着理所当然地想去推 AUR。</p>
+  <p>结果 AUR 的注册页写着：</p>
+  <blockquote>
+    <p>New account registration is temporarily closed</p>
+  </blockquote>
+  <p>查了一下时间线：6 月因为恶意接管潮首次关掉注册，7 月 13 日短暂重开，8 月 1 日又全冻结，8 月 11 日 <code>aurweb 6.5.0</code> 恢复了 push 和 adoption——<strong>注册一直关着</strong>。到今天正好四个月，官方只说 "temporary"，没有时间表。</p>
+  <p>那就自己搭一个。</p>
+
+  <h2>先说清楚：这不是 pacman 源</h2>
+  <p>pacman 只认编译好的 <code>.pkg.tar.zst</code>，它<strong>不会</strong>替你编译。想让人一条命令装上二进制包，就得自己扛二进制、签名、供应链责任；想只放源码，那它就不是 pacman 源，而是 AUR 那种「克隆下来 <code>makepkg</code>」的仓库。</p>
+  <p>我选后者。理由很简单：</p>
+  <ul>
+    <li>不托管二进制，不用 GPG 签名，用户自己编译自己校验；</li>
+    <li>同样的 <code>PKGBUILD</code> 和 <code>.SRCINFO</code>，AUR 一开就能原样推过去；</li>
+    <li>出了事是我的包写得烂，不是我的服务器被人投毒。</li>
+  </ul>
+
+  <h2>仓库长什么样</h2>
+  <p>服务器上只有静态文件，nginx 直接发：</p>
+<pre><code><nginx-root>/aur/
+  index.html                    说明页（中英双语）
+  PKGBUILD
+  .SRCINFO
+  umbriel-settings.git/         裸仓库，dumb HTTP
+  umbriel-settings-0.1.0-src.tar.gz   备用镜像</code></pre>
+  <p><code>PKGBUILD</code> 的源指向 GitHub 的 tag 归档，校验和写死：</p>
+<pre><code>source=("$url/archive/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('9342b0be85eb6181fb8442eb51e522556f29e2ec8a38d6129f26f835345d078e')</code></pre>
+  <p>这样包本身是可验证、可移植的；服务器上的 tarball 只是国内下载慢时的备用镜像，<code>makepkg</code> 默认不碰它。</p>
+
+  <h2>三个坑</h2>
+  <p><strong>一、<code>source</code> 写文件名不算数。</strong> 第一版我图省事写成本地文件名，克隆下来 <code>makepkg</code> 直接报「没有在创建目录中找到，也不是一个 URL」。必须给 URL，哪怕它就指向自己这台服务器。</p>
+  <p><strong>二、服务器没装 git。</strong> 想用 dumb HTTP 提供 <code>git clone</code>，其实不需要服务器上有 git：本地 <code>git clone --bare</code> 造好仓库，跑一次 <code>git update-server-info</code>，把整个目录传上去，nginx 当静态文件发就能克隆。代价是每次更新都得重新上传对象。</p>
+  <p><strong>三、名字叫 <code>aur.</code> 有点蹭。</strong> AUR 特指「放 PKGBUILD、用户自己 makepkg」的官方仓库，我这个只是私人源码仓库。说明页第一段就写明了它不是官方 AUR，免得有人误会。</p>
+
+  <h2>怎么用</h2>
+  <p>如果你也在用 Umbriel，想要个能改全部 486 个配置项、还保留注释和排版的设置程序：</p>
+<pre><code>git clone https://aur.mismiaow.icu/umbriel-settings.git
+cd umbriel-settings
+makepkg -si</code></pre>
+  <p>两个界面共用一套配置读写逻辑：GTK4 图形版和终端 TUI。中文界面、保存前跑 <code>umbriel config validate</code>、写盘前留 <code>.bak</code> 备份，改坏了能退回去。</p>
+  <p>源码在 <a href="https://github.com/lovesion/umbriel-settings">GitHub</a>，仓库地址 <a href="https://aur.mismiaow.icu/">aur.mismiaow.icu</a>。</p>
+
+  <h2>以后</h2>
+  <p>AUR 什么时候开不知道，信号只看 <code>aur-general</code>。开了就把同一套 <code>PKGBUILD</code> + <code>.SRCINFO</code> 推过去，一行命令的事。在那之前，这个仓库先自己用着。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>
