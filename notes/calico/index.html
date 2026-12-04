@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>calico：给 fastfetch 做一块对齐的仪表盘</title>
+<meta name="description" content="从对齐、细线进度条到按发行版匹配的 OS 图标：把 fastfetch 配置做成一个能长期用的主题，并用 PKGBUILD 同时发布源码和签名二进制。">
+<meta name="date" content="2026-12-04">
+<meta name="tags" content="Arch, fastfetch, 主题">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-04 · Arch · fastfetch · 主题 · 约 6 分钟</p>
+  <h1>calico：给 fastfetch 做一块对齐的仪表盘</h1>
+
+  <h2>每天第一眼</h2>
+  <p>我每天开终端第一眼看到的是 fastfetch。默认输出不难看，但信息是散的：一行行键值，长短不齐，OS 和 CPU 混在一起。我想要的是一块「仪表盘」——左边一张圆头像，右边按硬件、软件、桌面、时间分成几块方框，重要的数字一眼能看到。</p>
+  <p>于是有了 <strong>calico</strong>。它最早叫 <code>dotfiles-fastfetch</code>，这次整理发版顺手改成了现在这个名字：配置是一套，主题是一个。下面记一下里面几个真正花时间的点。</p>
+
+  <h2>布局：方框是画出来的</h2>
+  <p>fastfetch 没有「表格」这种模块，方框其实是用 <code>custom</code> 模块拼的：一组 <code>┌─── Hardware ───┐</code>、<code>└───┘</code> 加上每行键名里的 <code>│ ├</code>、<code>│ └</code>，看着像一棵树。所有键的宽度固定成 15，图标和文字都塞在这个宽度里，换行也不会歪。</p>
+  <p>左边的头像是 <code>logo.type: kitty-direct</code>，直接读 <code>avatar.png</code>；那张图由随包的 <code>avatar-circle.py</code> 从 <code>~/.face</code> 裁成圆形、四角透明。终端要支持 kitty 图形协议才能显示图片，不支持就用内置的 Arch logo 版。</p>
+
+  <h2>对齐：三列都要有固定宽度</h2>
+  <p>这次改动里最费劲的不是画框，是对齐。一行内容是「百分比 → 进度条 → 总容量」，三段的宽度都在变：<code>7%</code> 比 <code>88%</code> 少一个字符，进度条长度固定但起点会跟着百分比漂，总容量里 <code>46.78 GiB</code> 和 <code>853.75 GiB</code> 又差一截。最后用了三个约束：</p>
+  <ul>
+    <li><code>display.percent.width: 3</code>：百分比按数字位右对齐，<code> 89%</code>、<code>  7%</code>、<code>100%</code> 都是四个字符宽；</li>
+    <li><code>display.bar.width: 24</code>：所有条等长，起点、终点、容量列自然对齐；</li>
+    <li>键宽统一 15，标签里手动补空格，树形前缀才会在一条竖线上。</li>
+  </ul>
+<pre><code>│ ├ RAM     68% [━━━━━━━━━━━━━━━━────────] 46.78 GiB
+│ ├ Swap     0% [────────────────────────] 36.00 GiB
+│ └ Disk    32% [━━━━━━━━━━━━━━━━────────] 295.83 GiB</code></pre>
+
+  <h2>进度条：细线，剩余段压暗</h2>
+  <p>试过 <code>█</code> + <code>░</code> 的方块条，在等宽字体里很抢眼，和信息文字打架。最后改成细线：填充段用 <code>━</code>，剩余段用 <code>─</code>，再把剩余段的颜色压成 <code>light_black</code>。整条按当前占用率取单色（<code>bar-monochrome</code>），绿 → 黄 → 红，不再做整条渐变。</p>
+  <p>有个小坑：把条宽设成 24 之后，百分比数字如果还左对齐，7% 和 88% 后面的条会差一格。先把百分比右对齐，条才是真的齐。</p>
+
+  <h2>图标：让 OS 行认识发行版</h2>
+  <p>其余图标都是固定的 Nerd Font 字形，比如 RAM 用 <code>nf-fa-memory</code>、Swap 用 <code>nf-md-swap_horizontal_circle_outline</code>、DateTime 用 <code>nf-md-calendar_clock</code>。麻烦的是 OS 那一行：写死一个 Linux 图标就没意思了，发行版自己明明有专属图标。</p>
+  <p>fastfetch 的配置本身不做「发行版 → 图标」的映射，所以加了一个小脚本 <code>distro-icon.sh</code>：读 <code>/etc/os-release</code> 的 <code>ID</code> 和 <code>ID_LIKE</code>，按表查 <code>nf-linux-*</code> 的码位，认不出就退回通用的 <code>nf-dev-linux</code>。安装脚本再把结果写进配置的 <code>keyIcon</code> 字段：</p>
+<pre><code>case "$1" in
+  cachyos)  printf '\U000f385' ;;   # nf-linux-cachyos
+  arch)     printf '\U000f303' ;;   # nf-linux-archlinux
+  ...
+  *) return 1 ;;
+esac</code></pre>
+  <p>不确定的地方也记一下：同一个字体的不同版本里，码位可能对不上。我一开始把 BIOS 的图标写成了 <code>f385</code>，结果那其实是 CachyOS 的 logo；按图标名核对之后才改成 <code>nf-md-developer_board</code>（<code>f0697</code>）。所以现在配置里能写名字的尽量写名字，写码位的都在旁边标了来源。</p>
+
+  <h2>打包：源码和二进制都给</h2>
+  <p>主题不是程序，但一样可以按包发。用 PKGBUILD 打了一个 <code>arch=any</code> 的 <code>calico</code> 包：源码指向 GitHub 上 <code>v1.0.0</code> 的 tag 归档，校验和写死；安装时把配置、脚本和 README 放进 <code>/usr/share/calico</code>，再加一个 <code>calico-install</code> 把主题装进当前用户的 <code>~/.config/fastfetch</code>（会先备份原配置）。</p>
+  <p>发布走两条路：源码仓库里只有 <code>PKGBUILD</code> 和 <code>.SRCINFO</code>，clone 下来 <code>makepkg -si</code>；二进制源托管签名过的包，加一段 <code>pacman.conf</code> 就能直接装。两条路产出的文件完全一样，我核对过 sha256。</p>
+<pre><code>git clone https://aur.mismiaow.icu/calico.git
+cd calico
+makepkg -si
+
+# 或者
+sudo pacman -S calico
+calico-install</code></pre>
+
+  <h2>关于原创</h2>
+  <p>说明一下版权：这套主题的布局、配色、树状键位、对齐方案、<code>distro-icon.sh</code>、安装脚本和 PKGBUILD 都是我自己写的，没有 fork 任何现成主题，也没有拷贝别人的配置文件。用到的只是 fastfetch 公开的配置项、格式化变量和 Nerd Font 的字形；进度条、百分比这些能力本来就属于 fastfetch，我只是把它们摆成了现在这个形状。</p>
+  <p>代码以 MIT 发布，配置和文章按站点惯例 CC BY-NC-SA。想改就直接改，配置里每一段都留了注释和空格，方便对着改。</p>
+
+  <h2>在哪拿</h2>
+  <p>仓库在 <a href="https://github.com/lovesion/calico">GitHub</a>，包在 <a href="https://aur.mismiaow.icu/">aur.mismiaow.icu</a>。装完运行 <code>fastfetch</code>，如果图标显示成方块，先检查终端字体是不是 Nerd Font；头像不显示，多半是终端不支持 kitty 图形协议，换 Arch logo 版就行。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>
