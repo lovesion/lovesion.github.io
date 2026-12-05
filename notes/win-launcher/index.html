@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>win-launcher：填两个数，把整颗大核独占到 Windows 虚拟机</title>
+<meta name="description" content="一个 GTK4/libadwaita 虚拟机启动器：填核心数和内存就改好 libvirt 配置并拉起 Windows；vCPU 逐线程填满物理大核，模拟器吸收剩余大核，宿主只能留在小核。">
+<meta name="date" content="2026-12-06">
+<meta name="tags" content="libvirt, KVM, GTK4, 虚拟化">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-06 · libvirt · KVM · GTK4 · 约 6 分钟</p>
+  <h1>win-launcher：填两个数，把整颗大核独占到 Windows 虚拟机</h1>
+
+  <h2>为什么要做一个启动器</h2>
+  <p>这台机器上的 Windows 11 虚拟机（<code>qemu:///system</code>）用途很固定：多开网游 + 挂机，宿主同时还要干活。于是「改核心数和内存」是个高频操作——换一个多开档位就要动一次。</p>
+  <p>手动流程是：<code>virsh shutdown</code> → <code>virsh dumpxml</code> → 手改 <code>&lt;memory&gt;</code>、<code>&lt;vcpu&gt;</code>、<code>&lt;topology&gt;</code>、<code>&lt;cputune&gt;</code> → 写临时文件 → <code>virsh define</code> → <code>virsh start</code>。做三次就会想：这不该是一个按钮吗。</p>
+  <p>于是写了 <strong>win-launcher</strong>：一个 GTK4 / libadwaita 启动器，填核心数和内存、点一下启动，关机会自动处理，XML 由程序改。真正花时间的不是界面，是把「大核只给 VM」这件事做成一套可靠的 pin 方案——下面按坑记。</p>
+
+  <h2>改 vCPU 不是改一个数字</h2>
+  <p>最初以为改 <code>&lt;vcpu&gt;12</code> 就完事，改完 <code>virsh define</code> 直接失败。连带项有三个：</p>
+  <ul>
+    <li><code>&lt;memory&gt;</code> 和 <code>&lt;currentMemory&gt;</code> 都要改，单位统一写成 KiB；</li>
+    <li><code>&lt;topology&gt;</code> 的 cores 必须等于 vcpu（<code>sockets='1' dies='1' clusters='1' cores='N' threads='1'</code>），不一致 libvirt 会拒；</li>
+    <li><code>&lt;cputune&gt;</code> 里 <code>vcpu &gt;= N</code> 的 <code>&lt;vcpupin&gt;</code> 必须删掉——缩小 vCPU 时旧 pin 越界，define 必失败。</li>
+  </ul>
+  <p>核心逻辑就是几段 <code>re.sub</code>，但有一个次序问题：<code>&lt;cputune&gt;</code> 的子元素有 schema 顺序（<code>vcpupin*</code> → <code>emulatorpin?</code> → <code>iothreadpin*</code>），拼错照样 define 失败。所以写完 XML 后加了一步核对函数 <code>_verify_pins</code>：把写进去的 pin 和预期方案逐个对比，对不上就中止、不改动 VM。</p>
+<pre><code>def patch_xml(xml, cores, mem_gib, plan) -&gt; str:
+    kib = int(mem_gib) * 1024 * 1024
+    xml = re.sub(r"&lt;memory unit='[^']*'&gt;\d+&lt;/memory&gt;",
+                 f"&lt;memory unit='KiB'&gt;{kib}&lt;/memory&gt;", xml, count=1)
+    xml = re.sub(r"&lt;currentMemory unit='[^']*'&gt;\d+&lt;/currentMemory&gt;",
+                 f"&lt;currentMemory unit='KiB'&gt;{kib}&lt;/currentMemory&gt;", xml, count=1)
+    xml = re.sub(r"(&lt;vcpu[^&gt;]*&gt;)\d+(&lt;/vcpu&gt;)",
+                 rf"\g&lt;1&gt;{cores}\g&lt;2&gt;", xml, count=1)
+    xml = re.sub(r"&lt;topology[^&gt;]*/&gt;",
+                 f"&lt;topology sockets='1' dies='1' clusters='1' cores='{cores}' threads='1'/&gt;",
+                 xml, count=1)
+    xml = _rewrite_cputune(xml, plan)   # vcpupin + emulatorpin + iothreadpin
+    _verify_pins(xml, cores, plan)      # 写错核就中止，不碰 VM
+    return xml</code></pre>
+
+  <h2>大核独占：vCPU 逐线程填满物理大核</h2>
+  <p>这台是 Intel 大小核笔记本：8 颗大核（16 线程，逻辑 CPU 0–15）+ 8 颗小核（16–23）。网游虚拟机不需要跑分好看，需要的是<strong>长时间共存不互相抢</strong>——目标很直接：大核整颗归 VM，宿主只能待在小核。</p>
+  <p>做法分三层：</p>
+  <ul class="checklist">
+    <li>vCPU 按线程逐个填满大核：每颗大核两个超线程各给一个 vCPU，12 vCPU = 6 颗大核 / 12 线程（pin 到 0–11），8 vCPU = 4 颗大核（0–7）；</li>
+    <li>vCPU 没用到的整颗大核绑给模拟器 / I/O 线程（qemu 自己的线程，不跟 vCPU 抢核）——12 vCPU 时 emulatorpin 用 12–15；大核被 vCPU 占满时才退到小核 16–17；</li>
+    <li>配合本机已有的 libvirt hook：VM 启动时把宿主的 <code>user.slice</code> / <code>system.slice</code> cpuset 设成所有 pin 的补集。宿主永远拿不到大核。</li>
+  </ul>
+  <p>和<a href="../vfio/">上一篇 VFIO 文章</a>老配置的差别也在这：以前 emulatorpin 只占了 12–13，宿主还能用上 14–15 那颗大核；现在剩余大核全部进 emulatorpin，<strong>整棵大核树都归 VM</strong>。</p>
+  <p>12 vCPU 写进 XML 后的 <code>&lt;cputune&gt;</code> 长这样：</p>
+<pre><code>&lt;cputune&gt;
+  &lt;vcpupin vcpu='0' cpuset='0'/&gt;
+  ...
+  &lt;vcpupin vcpu='11' cpuset='11'/&gt;
+  &lt;emulatorpin cpuset='12-15'/&gt;
+&lt;/cputune&gt;</code></pre>
+
+  <h2>奇数 vCPU：一个容易漏的边角</h2>
+  <p>7 vCPU 时前 6 个 vCPU 各占一颗大核的一个线程，第 7 个 vCPU 只用到一颗核的一半——如果不处理，宿主可能悄悄跑到这颗核的另一个线程上，在 SMT 层面和 VM 抢占。</p>
+  <p>处理是把兄弟线程也划给同一个 vCPU：7 vCPU 的最后一个 vcpu6 pin 到 <code>6-7</code>，整核归 VM。</p>
+<pre><code>for core in groups:                      # 每颗大核的线程分组，如 (0, 1)
+    core_set = set(core)
+    if core_set &amp; used and not core_set &lt;= used:
+        missing = core_set - used        # 兄弟线程还没被占用
+        for cpuset in cpusets:
+            if cpuset &amp; core_set:
+                cpuset |= missing        # 整核划给同一个 vCPU
+                break
+        used |= missing</code></pre>
+  <p>另外大小核是从 <code>/sys/devices/cpu_core/cpus</code>、<code>cpu_atom/cpus</code> 自动识别的，不是写死；非大小核机器没有 <code>cpu_core</code>，就全当大核处理。</p>
+
+  <h2>现实问题：关机的顺序和时机</h2>
+  <ul>
+    <li><strong>改内存/核心数必须在关机状态</strong>，所以运行中的虚拟机会被重启：先 <code>virsh shutdown</code>（ACPI），等 90 秒仍没关掉就 <code>destroy</code>；<code>paused</code> / <code>crashed</code> 这类无法响应关机请求的直接强制关。</li>
+    <li><strong>关机前先检查 kvmfr</strong>：这台 VM 用了 Looking Glass 的共享显存（<code>/dev/kvmfr0</code>）。内核升级后模块没重编、设备消失，如果照常先关机再启动，只会白关一次虚拟机——所以流程在关机前就读 <code>dumpxml</code>，发现 <code>mem-path</code> 指向的设备不可用就先中止提示。</li>
+    <li><strong>锁英文 locale</strong>：所有 <code>virsh</code> 调用加 <code>LC_ALL=C LANG=C</code>，否则中文 locale 下 <code>domstate</code> 返回「运行/关闭」，没法判断。状态判断写死按英文 <code>running</code> / <code>shut off</code>。</li>
+  </ul>
+
+  <h2>界面：libadwaita + 一点 Fluent 味</h2>
+  <p>视觉方向是 Windows 11 设置页那种干净、圆角、留白充足的感觉，但全程用 Adwaita 语义色，亮/暗主题都正常。主要交互：</p>
+  <ul>
+    <li>品牌头 + 配置卡片：核心数（1 – 16）、内存（4 – 128 GiB）两个 <code>SpinRow</code>，实时显示「将为 VM 分配 X GiB，宿主当前可用约 Y GiB，分配后预计剩 ~Z GiB」——数据直接读 <code>/proc/meminfo</code> 的 <code>MemAvailable</code>；</li>
+    <li>三个预设 chips：<code>重载多开</code> 8 核 / 32 GiB、<code>轻载多开</code> 12 核 / 22 GiB、<code>均衡</code> 12 核 / 24 GiB，点一下即时回填；</li>
+    <li>状态卡片：虚拟机当前状态（用 <code>virsh domstate</code> 转中文）+ 已配置的 vCPU / 内存 + 绑定方案提示（「6 颗大核 / 12 线程」）；</li>
+    <li>主按钮「启动」用 Win11 蓝 <code>#0078D4</code>，工作中变 disable + spinner；日志默认收起，可折叠展开，用跟随主题的次级面板而不是刺眼黑框；完成用 <code>Adw.Toast</code> 提示。</li>
+  </ul>
+  <p>实现上 <code>vm.py</code>（virsh / XML 逻辑）和 <code>ui.py</code>（界面）分开；virsh 调用放后台线程，UI 更新走 <code>GLib.idle_add</code>，全程不冻结。没有 libadwaita 的机器自动回退纯 GTK4（界面可用但没那么好看），也支持 <code>WINLAUNCHER_NO_ADW=1</code> 强制测回退路径。</p>
+  <p>细节：<code>virsh</code>、polkit 拒绝、域不存在这些失败都会转成人类可读的错误（「找不到虚拟机」「权限不足：操作 qemu:///system 需要授权」），不吐 raw stderr。启动器还会检查本机有没有覆盖该域的 CPU 隔离 hook，没有就明确警告「宿主仍可能使用大核」——不假装自己搞定了隔离。</p>
+
+  <h2>踩过的坑，汇总一下</h2>
+  <ul>
+    <li>缩小 vCPU 时旧的 <code>vcpupin</code> 越界 → <code>virsh define</code> 失败（删掉 <code>vcpu &gt;= N</code> 的 pin）；</li>
+    <li><code>&lt;cputune&gt;</code> 子元素有 schema 顺序，乱拼会 define 失败；</li>
+    <li>写完 XML 一定要核对一遍 pin 再 <code>define</code>，否则可能「成功」跑出一个跑错核的 VM；</li>
+    <li>手写 cgroupfs 的 cpuset 会被 systemd 悄悄覆盖——上篇 vfio 已经踩过，这里直接沿用 hook + 定时对账的方案；</li>
+    <li>中文 locale 下 virsh 输出不可判读，统一锁英文。</li>
+  </ul>
+
+  <h2>在哪拿</h2>
+  <p>代码在 <a href="https://github.com/lovesion/win-launcher">GitHub</a>，Arch 包在 <a href="https://aur.mismiaow.icu/">aur.mismiaow.icu</a>，源码和签名二进制都有。</p>
+<pre><code>git clone https://aur.mismiaow.icu/win-launcher.git
+cd win-launcher
+makepkg -si
+
+# 或者
+sudo pacman -S win-launcher</code></pre>
+  <p>装完直接运行 <code>win-launcher</code>。默认域是 <code>win11</code>，用 <code>WINLAUNCHER_DOMAIN</code> 换成你自己的虚拟机。内核升级后 Looking Glass 的 <code>kvmfr</code> 失效时，运行 <code>win-launcher-fix-kvmfr</code>（需 <code>LG_SOURCE_TARBALL</code> 指向源码包）。</p>
+  <p>这套东西全部是自己写的，没 fork 别人的启动器；libadwaita / GNOME 的组件和样式本来就是公开的。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>

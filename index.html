@@ -42,6 +42,13 @@
     <ul class="post-list">
       <!-- LATEST:START -->
       <li>
+        <a href="notes/win-launcher/">
+          <span class="post-title">win-launcher：填两个数，把整颗大核独占到 Windows 虚拟机</span>
+          <span class="post-desc">一个 GTK4/libadwaita 虚拟机启动器：填核心数和内存就改好 libvirt 配置并拉起 Windows；vCPU 逐线程填满物理大核，模拟器吸收剩余大核，宿主只能留在小核。</span>
+          <span class="post-meta">2026-12-06 · libvirt · KVM · GTK4 · 虚拟化</span>
+        </a>
+      </li>
+      <li>
         <a href="notes/calico/">
           <span class="post-title">calico：给 fastfetch 做一块对齐的仪表盘</span>
           <span class="post-desc">从对齐、细线进度条到按发行版匹配的 OS 图标：把 fastfetch 配置做成一个能长期用的主题，并用 PKGBUILD 同时发布源码和签名二进制。</span>
@@ -67,13 +74,6 @@
           <span class="post-title">KWin 每天刷五千行 GL 报错，最后定位到 blur.cpp 的一个零尺寸纹理</span>
           <span class="post-desc">Plasma 6 Wayland 分数缩放下，KWin 模糊特效把降采样纹理算成 0×0，导致 GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT 刷屏。从 journald 到源码行的完整归因。</span>
           <span class="post-meta">2026-12-03 · KWin · Wayland</span>
-        </a>
-      </li>
-      <li>
-        <a href="notes/vfio/">
-          <span class="post-title">VFIO 游戏虚拟机的三个暗坑：cpuset、Looking Glass 全黑、kvmfr 打不开</span>
-          <span class="post-desc">核显带桌面、独显直通 Windows 的长期共存配置：systemd 覆盖 cpuset、kvmfr 导致 Looking Glass 全黑、libvirt 沙箱拦住 /dev/kvmfr0。</span>
-          <span class="post-meta">2026-12-03 · VFIO · libvirt</span>
         </a>
       </li>
       <!-- LATEST:END -->
