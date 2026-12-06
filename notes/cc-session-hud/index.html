@@ -23,34 +23,25 @@
 
 <main>
 <article class="post">
-  <p class="post-meta">2026-12-07 · Claude Code · 插件 · 约 7 分钟</p>
+  <p class="post-meta">2026-12-07 · Claude Code · 插件 · 约 6 分钟</p>
   <h1>cc-session-hud：把 Claude Code 的会话状态压进一行</h1>
 
-  <h2>为什么再做一个 HUD</h2>
-  <p>日常用 Claude Code，最常想知道的其实就五件事：这一轮跑了几步、生成速度多少、这个会话烧了多少 token、prompt cache 打中没有、上下文还剩多少。老实做法是敲 <code>/cost</code> 和 <code>/context</code>，但每看一次就打断一次输入；底部状态栏又被别的插件占着，几个插件抢同一行，最后谁也画不全。</p>
-  <p>于是写了 <strong>cc-session-hud</strong>：一个常驻在输入框正上方的一行 HUD。它不抢状态栏，不弹通知，只是在 prompt 上面那一条 band 里画几个数。</p>
+  <h2>起因</h2>
+  <p>用 Claude Code 干活，中间总会冒出几个很具体的问题：这一轮到底跑了几步？生成速度是不是掉下来了？这个会话烧了多少 token？缓存打中没有？上下文是不是快满了？</p>
+  <p>答案其实都有，敲 <code>/cost</code> 和 <code>/context</code> 就能看。但命令一敲，手上的事就断了；而且它们给的是整段会话的账单，不是此刻的状态。底部状态栏也试过，早被别的插件占着，几个插件轮流画，谁都不完整。</p>
+  <p>所以想要的东西很小：输入框上面一行字，一直在，不抢状态栏，不弹通知。跑着的时候能瞄一眼，空闲的时候也不碍事。</p>
 <pre><code>⟳ 2轮 24步 · ⚡ 103 tok/s · ▦ 5.46M tok · 缓存 99% · 上下文 23%      5h:58% wk:82%</code></pre>
-  <p>左边属于这个会话，右边可选，挂两格配额。终端会话和桌面 App 里画的是同一条，正在跑、正在输入、空闲时都留在原地。</p>
+  <p>左边属于这个会话，右边可选，挂两格配额。终端会话和桌面 App 里是同一条，正在跑、正在输入、空闲时都留在原地。</p>
 
-  <h2>只碰文档化的面</h2>
-  <p>插件最容易走的歪路是去摸 DOM 或给 <code>app.asar</code> 打补丁——界面一升级就整块消失，还得跟着版本修。这里的约束反过来：只订阅引擎公开的事件，只用公开的调用。</p>
-  <ul>
-    <li><code>turn.start</code> / <code>turn.step</code> / <code>turn.complete</code>：轮次、步数、每个模型请求的 usage；</li>
-    <li><code>session.measure</code> 和 <code>$.session.usage()</code>：上下文窗口的实时占用；</li>
-    <li><code>ui.render</code> 的 <code>AbovePrompt</code> 组件：输入框上方那一条 band；</li>
-    <li><code>$.http.fetch</code>、<code>$.clock.every</code>、<code>$.store</code>：可选的配额请求、刷新定时器和跨会话缓存。</li>
-  </ul>
-  <p>代价是能拿到的字段就是引擎给的那些：某个网关不报上下文窗口，HUD 就显示 <code>—</code>，不拿 <code>0%</code> 或估算值糊过去。好处是 Claude Code 升级到 2.1.335 之后它照常工作，没有跟着改过一次选择器。</p>
+  <h2>先划一条线：不碰界面</h2>
+  <p>写插件最容易走的路，是去摸 DOM，或者干脆给 <code>app.asar</code> 打补丁。这样确实什么都能画，但界面一升级就全废，还得追着版本改。所以这次把范围收得很死：只用引擎公开的事件和调用。</p>
+  <p>真正用到的面并不多：<code>turn.start</code> / <code>turn.step</code> / <code>turn.complete</code> 给轮次、步数和每个模型请求的 usage；<code>session.measure</code> 和 <code>$.session.usage()</code> 给上下文占用；<code>ui.render</code> 的 <code>AbovePrompt</code> 是输入框上方那条 band；<code>$.http.fetch</code>、<code>$.clock.every</code>、<code>$.store</code> 分别管可选的配额请求、刷新定时和跨会话缓存。</p>
+  <p>用文档化 API 的代价很直接：引擎没给的数，就没有。某个网关不报上下文窗口，这一格就画 <code>—</code>，不拿 0% 或者估算值糊过去。好处也直接：从写出来到现在，Claude Code 升到 2.1.335，插件一次都没改过。</p>
 
-  <h2>一行里的六个数，怎么算</h2>
-  <ul>
-    <li><strong>轮次 / 步数</strong>：主循环的 turn 和 turn.step。子 agent 的步用 <code>e.agentId</code> 过滤掉，否则开几个并行子任务，数字会乱跳；</li>
-    <li><strong>tok/s</strong>：这一步的 output tokens 除以墙钟耗时，不是引擎给的平均值；</li>
-    <li><strong>总 token</strong>：输入侧（未命中缓存的 input + cache read + cache write）加 output；</li>
-    <li><strong>缓存命中率</strong>：cache read 占「输入侧总量」的比例；</li>
-    <li><strong>上下文</strong>：<code>session.measure</code> 事件和 <code>$.session.usage()</code> 各读一次，谁先到用谁。</li>
-  </ul>
-  <p>缓存命中率的分母值得单独说一下。直觉会用 <code>input_tokens</code> 当分母，但缓存命中时未缓存的 input 很小，比率轻松超过 100%。命中率的分母应该是输入侧三项之和，也就是「这次请求实际看到的全部输入」：</p>
+  <h2>六个数，两个要自己算</h2>
+  <p>左边一行六个数：轮次、步数、tok/s、总 token、缓存命中率、上下文占用。前两个从 <code>turn.start</code> 和 <code>turn.step</code> 数出来，最后两个是引擎报的，中间两个得自己算——偏偏就是这两个，第一版都算错过。</p>
+  <p>速度最简单，也最容易掉坑。引擎不给 tok/s，只能自己掐表：这一步开始时记时间，流结束再记一次，output tokens 除一下。问题是极快的请求可能量出 0 毫秒，除法直接炸，所以得兜一个下限。</p>
+  <p>缓存命中率更容易想当然。第一版拿 <code>input_tokens</code> 当分母，跑完一看 300% 多。原因不复杂：prompt 大部分命中缓存时，未缓存的 input 只剩一点点，分子却包含全部 cache read。分母应该是这次请求实际看到的全部输入，也就是未缓存 input、cache read、cache write 三项之和。</p>
 <pre><code>function inputSide(s: HudStats): number {
   return s.inputTokens + s.cacheReadTokens + s.cacheWriteTokens
 }
@@ -59,7 +50,9 @@ function cacheHit(s: HudStats): number | null {
   const base = inputSide(s)
   return base &lt;= 0 ? null : Math.round((s.cacheReadTokens / base) * 100)
 }</code></pre>
-  <p>没有数据时返回 <code>null</code>，画成 <code>—</code>。会话刚开始、一次模型请求都还没走完时，不该显示「缓存 0%」——那看起来像缓存坏了。</p>
+  <p>没有数的时候返回 <code>null</code>，画成 <code>—</code>。会话刚开始、一次模型请求都还没走完，不该显示「缓存 0%」——那看起来像缓存坏了。</p>
+  <p>还有个小决定：子 agent 的步不算进来。开几个并行任务时，主循环的轮次和步数本来就会跳，再把子 agent 的算进去，这一行就彻底读不懂了。<code>e.agentId</code> 一过滤，数字至少还是「我自己在干什么」。</p>
+  <p>最后拼出来的就是下面这个函数。标签单独抽了一张小表，英文是 <code>2 turns 24 steps</code>，中文是 <code>2轮 24步</code>，后缀自带分隔符，免得英文少空格、中文多空格。</p>
 <pre><code>function bandText(s: HudStats, contextPercent: number | null, labels: Labels): string {
   const hit = cacheHit(s)
   const tps = s.lastTokPerSec === null ? '—' : String(Math.round(s.lastTokPerSec))
@@ -72,10 +65,9 @@ function cacheHit(s: HudStats): number | null {
     `${labels.context} ${ctx}`,
   ].join(' · ')
 }</code></pre>
-  <p>标签单独抽了一张小表：英文是 <code>2 turns 24 steps</code>，中文是 <code>2轮 24步</code>，后缀自带分隔符，免得英文少空格、中文多空格。</p>
 
   <h2>turn.step 是个 generator</h2>
-  <p>这个钩子不是回调，是 generator：引擎把模型流交给你，你得原样 yield 回去，流才会继续。统计只能在流 settle 之后做，而且任何统计失败都不能让模型流断掉。</p>
+  <p>钩子不是普通回调，是 generator：引擎把模型流交给插件，插件得原样 yield 回去，流才会继续。统计只能在流 settle 之后做，而且统计本身出任何问题，都不能让模型流断掉。</p>
 <pre><code>on('turn.step', async function* ($, e, next) {
   const startedAt = await $.clock.now()
   const result = yield* next(e)          // 原样转发，不截流
@@ -93,62 +85,46 @@ function cacheHit(s: HudStats): number | null {
       lastTokPerSec: tokPerSec ?? s.lastTokPerSec,
     }))
   } catch {
-    // 计数是尽力而为，不打断模型流
+    // 计数是附带的，不打断模型流
   }
 })</code></pre>
-  <p>真实代码里还累计 input、cache read、cache write，并且在每步后同步一次上下文占用。<code>Math.max(0.05, ...)</code> 是防除零：一个极快的请求也可能量出 0 毫秒，速度不该变成无穷大。</p>
+  <p>真实代码里还累计 input、cache read、cache write，每一步结束顺手同步一次上下文占用。这些全在 <code>try</code> 里，失败就吞掉——计数是附带的，模型流是主线。</p>
 
-  <h2>状态放哪，以及两条加载器规矩</h2>
-  <p>会话数据放在 <code>$.state</code> 里，用 <code>atom()</code> 声明形状。每个 atom 带一个 <code>shape</code> 标签，热重载时新模块能认领旧值，不会因为改了一次字段就把整块状态丢掉。</p>
+  <h2>状态和加载器的两条脾气</h2>
+  <p>会话数据放 <code>$.state</code>，用 <code>atom()</code> 声明形状，每个 atom 带一个 <code>shape</code> 标签。热重载时新模块能认领旧值，改字段不会把整块状态丢掉。</p>
 <pre><code>const quota = atom(
   { plugin: 'cc-session-hud', key: 'quota' } as const,
   { firstPercent: null, secondPercent: null,
     name: '', label1: '', label2: '', at: 0, status: 'idle' },
   { shape: 'quota-2' },
 )</code></pre>
-  <p>写这个插件踩得最实的两个坑，都不在业务逻辑里：</p>
-  <ul class="checklist">
-    <li><strong>插件身份是文件夹名，不是 <code>plugin.json</code> 的 <code>name</code>。</strong> 把目录改成 <code>cc-session-hud-1.0.1</code> 之后，所有 <code>$.state</code> 写入都被拒，理由是状态属于另一个插件。装的时候目录必须就叫 <code>cc-session-hud</code>。</li>
-    <li><strong><code>$</code> 只能交给模块顶层声明的函数。</strong> 加载器要静态看清哪些函数会拿到 <code>$</code>；写 <code>register</code> 里声明的闭包传 <code>$</code> 进去，在验证时就被挡。所以配额那套逻辑被拆成顶层的 <code>syncQuota</code> / <code>readQuota</code>，配置用顶层的 <code>QuotaConfig</code> 类型传递。</li>
-  </ul>
-  <p>同一个限制也解释了为什么状态键和环境变量名都要写字面量：加载器需要能静态列出模块读了哪些键、哪些环境变量。备用密钥的读取点写死成 <code>$.env.get('CC_SESSION_HUD_QUOTA_KEY')</code>，拼接出来的变量名它看不见。</p>
+  <p>写的时候踩得最实的两个坑，都不在业务逻辑里，而在加载器上。</p>
+  <p>第一，插件身份是文件夹名，不是 <code>plugin.json</code> 里的 <code>name</code>。有次把目录改成带版本号的名字，装上去看着一切正常，结果所有 <code>$.state</code> 写入都被拒，理由是状态属于另一个插件。查了半天才反应过来，引擎认的是目录。</p>
+  <p>第二，<code>$</code> 只能交给模块顶层声明的函数。加载器要静态看清哪些函数会拿到 <code>$</code>；在 <code>register</code> 里声明一个闭包再传进去，验证阶段就被挡。所以配额那套逻辑全拆到了顶层：<code>syncQuota</code>、<code>readQuota</code>，配置用顶层类型 <code>QuotaConfig</code> 传。同一个限制也解释了为什么状态键和环境变量名都得写字面量——加载器要能静态列出来。备用密钥只能在调用点写死 <code>$.env.get('CC_SESSION_HUD_QUOTA_KEY')</code>，拼接出来的名字它看不见。</p>
 
-  <h2>右侧配额：任意端点，默认零请求</h2>
-  <p>右侧不是内置哪家订阅的额度，而是「你自己给一个 URL」。插件用 GET 取 JSON，用两条 dot path 各取一格窗口，三种读法：</p>
-  <ul>
-    <li><code>object</code>：路径指向 <code>{used, cap}</code>，画剩余比例；</li>
-    <li><code>percentRemaining</code>：值本身就是剩余百分比；</li>
-    <li><code>percentUsed</code>：值是用掉的百分比，插件取反。</li>
-  </ul>
-  <p>dot path 支持数组下标，比如 <code>windows.0.percent</code>。端点还可以自带账号名和每格的标签，优先级高于配置里的固定标签：</p>
+  <h2>右边的配额是后来加的</h2>
+  <p>手上不止一个账号，额度窗口也各不相同：有的按 5 小时 / 周，有的按总额 / 赠送额，还有的只有一个额度。把这些差异塞进插件是最糟的设计，插件该做的事只是「画」。</p>
+  <p>所以右侧做成一个可选的 URL：GET 一个 JSON，两条 dot path 各取一格窗口，三种读法（<code>object</code> / <code>percentRemaining</code> / <code>percentUsed</code>），路径里可以用数字下标取数组。端点还可以自带账号名和每格的标签，换账号时 band 上直接写清楚画的是谁。</p>
 <pre><code>{ "name": "GOAT",
   "windows": { "first":  { "used": 42, "cap": 100, "label": "5h" },
                "second": { "used": 18, "cap": 60,  "label": "wk" } } }</code></pre>
-  <p>这样换账号、换套餐也不用改插件配置，band 上直接画出是谁的哪一格。</p>
-  <p>几条硬约束：</p>
-  <ul>
-    <li><strong>不配 URL 就完全不发请求</strong>，右侧整块不画。一个 HUD 不该顺手变成后台遥测。</li>
-    <li>密钥放 secure storage（<code>sensitive</code>），只出现在你指定的 header 里；<code>$.store</code> 里只存 URL 和密钥的 FNV 指纹，不存密钥本身，日志、状态、错误信息里也都没有。</li>
-    <li>请求失败保留上一次真实读数；从来没成功过就显示 <code>—</code>，首次请求进行中显示 <code>sync</code>。不猜、不补零。</li>
-    <li>刷新默认五分钟。<code>quotaRefreshSeconds</code> 可以降到一秒，但只建议对本机轮换端点用——远程端点每几秒被轮询一次并不礼貌。</li>
-  </ul>
-  <p>还有一个容易写错的地方：显示频率和写入频率是分开的。右侧可以每 3 秒重画，但 <code>$.store</code> 的写入最多每分钟一次；每轮对话结束会补一次请求，同样受一分钟最小间隔限制。否则一个 3 秒刷新就等于每 3 秒往磁盘写一次状态。</p>
+  <p>几条线划得很死：不配 URL，右侧不画，而且一个请求都不发——一个 HUD 不该顺手变成后台遥测。密钥进 secure storage，只出现在指定的 header 里；跨会话缓存只存 URL 和密钥的 FNV 指纹，不存密钥本身。请求失败就保留上一次的真实读数，从来没有成功过就画 <code>—</code>，首次请求进行中写 <code>sync</code>。宁可显示不知道，也不猜一个数出来。</p>
+  <p>刷新默认五分钟。<code>quotaRefreshSeconds</code> 能降到一秒，但只建议对本机端点用——远程端点每几秒被轮询一次并不礼貌。还有一个容易忽略的地方：显示频率和写入频率是分开的。右侧可以三秒重画一次，<code>$.store</code> 最多每分钟写一次；每轮对话结束会补一次请求，也受一分钟最小间隔管着。不然一个三秒刷新，就等于每三秒往磁盘写一次状态。</p>
 
-  <h2>本地那个轮换端点</h2>
-  <p>我这台机器上的配额来自几个不同的账号和套餐，窗口语义也不一样：有的按 5 小时 / 周，有的按总额 / 赠送额。把这些差异塞进插件是最糟的设计，所以插件只认「name + 两格窗口」，差异留在一个本地小服务里。</p>
-  <p><code>hud-quota</code> 每 5 分钟抓一次本地网关的配额快照并缓存，然后按系统时钟每 3 秒轮换一张卡返回；网关临时挂了就继续用上一份好快照。HUD 的 3 秒刷新只是读 <code>127.0.0.1:3499</code>，不碰网关。</p>
+  <h2>本机那个轮换端点</h2>
+  <p>这台机器上的额度来自好几个账号，语义还不一样。差异全放在一个本地小服务里：<code>hud-quota</code> 每五分钟抓一次本地网关的配额快照缓存起来，再按系统时钟每三秒轮换一张卡返回；网关临时挂了就继续用上一份好快照。HUD 的三秒刷新只是读 <code>127.0.0.1:3499</code>，不碰网关。</p>
 <pre><code>systemctl --user status cc-hud-quota.service
 curl -s http://127.0.0.1:3499/quota</code></pre>
-  <p>停掉服务，HUD 右侧就退回 <code>—</code>；把 <code>quotaUrl</code> 清空，才是真正回到零网络请求。</p>
+  <p>停掉服务，右侧退回 <code>—</code>；把 <code>quotaUrl</code> 清空，才是真正回到零网络请求。</p>
 
-  <h2>踩过的坑，汇总一下</h2>
+  <h2>坑不多，但都挺实在</h2>
   <ul>
-    <li>插件目录名必须和插件身份一致，否则 <code>$.state</code> 写入全被拒；</li>
-    <li>不能把 <code>$</code> 传给 <code>register</code> 内部声明的闭包，配额逻辑得提到顶层；</li>
+    <li>目录名必须和插件身份一致，否则 <code>$.state</code> 写入全被拒；</li>
+    <li><code>$</code> 不能通过 <code>register</code> 内的闭包转手，配额逻辑得放到顶层；</li>
     <li>状态键、环境变量名必须是字面量；</li>
     <li><code>turn.step</code> 必须原样转发流，统计放在 settle 之后并自己 catch；</li>
-    <li>子 agent 的步要过滤，不然并行任务会把轮次/步数搅乱；</li>
-    <li>桌面 App 里没有 <code>/plugin</code> 命令，要从输入框旁的 <strong>+</strong> → <strong>Plugins</strong> 加 marketplace；</li>
+    <li>子 agent 的步要过滤，不然并行任务会把轮次和步数搅乱；</li>
+    <li>桌面 App 里没有 <code>/plugin</code>，要从输入框旁的 <strong>+</strong> → <strong>Plugins</strong> 加 marketplace；</li>
     <li>配置在 <code>register</code> 时读一次，改完要开新会话（或重启 App）才生效；</li>
     <li>band 被问卷之类的东西占用时（<code>hasSurvey</code>）要主动让出，不叠画；</li>
     <li><code>claude plugin validate .</code> 通过不代表 hooks 模块过了插件目录的代码审核——命令自己会提示这一点，提交到目录时还有一道 safety scan。</li>
@@ -162,7 +138,7 @@ curl -s http://127.0.0.1:3499/quota</code></pre>
 # 或者 shell
 claude plugin install cc-session-hud --marketplace lovesion/cc-session-hud</code></pre>
   <p>装完不用配置：默认英文标签、只画左侧统计。想要中文就把 <code>language</code> 设成 <code>zh</code>；想接配额就填 <code>quotaUrl</code> 和两条 <code>quotaPath</code>。我在 Claude Code 2.1.335 上跑这一版，<code>claude plugin validate .</code> 返回 passed，只有一条「缺 icon」的警告。</p>
-  <p>这条 HUD 本身不收集任何数据：会话结束数字就没了，唯一的持久化是配额那块最多一分钟写一次的缓存读数。</p>
+  <p>最后说一句数据：这条 HUD 自己不收集任何东西，会话结束数字就没了，唯一的持久化是配额那格最多一分钟写一次的缓存读数。</p>
 
   <section class="comments">
     <h2>评论</h2>
