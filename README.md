@@ -1,3 +1,5 @@
+[简体中文](README.md) · [English](README.en.md)
+
 # lovesion.github.io
 
 个人博客。纯静态：无构建框架、无 JS 依赖（评论用 giscus 懒加载）、无外链字体。
