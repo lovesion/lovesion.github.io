@@ -5,8 +5,15 @@
     <link>https://lovesion.github.io/</link>
     <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
     <language>zh-CN</language>
-    <lastBuildDate>Sun, 06 Dec 2026 16:47:53 +0000</lastBuildDate>
+    <lastBuildDate>Mon, 07 Dec 2026 18:12:17 +0000</lastBuildDate>
     <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>把 Umbriel + Noctalia 这套桌面收拾成 dotfiles，顺手开源</title>
+      <link>https://lovesion.github.io/notes/umbriel-noctalia-dotfiles/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/umbriel-noctalia-dotfiles/</guid>
+      <pubDate>Tue, 08 Dec 2026 00:00:00 +0000</pubDate>
+      <description>从 Plasma、COSMIC、labwc 换到 Umbriel + Noctalia 之后，把双栏、102 条键位、窗口规则和微信显隐脚本脱敏整理成一套可安装的 dotfiles，附几个真正花时间的坑。</description>
+    </item>
     <item>
       <title>cc-session-hud：把 Claude Code 的会话状态压进一行</title>
       <link>https://lovesion.github.io/notes/cc-session-hud/</link>

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>把 Umbriel + Noctalia 这套桌面收拾成 dotfiles，顺手开源</title>
+<meta name="description" content="从 Plasma、COSMIC、labwc 换到 Umbriel + Noctalia 之后，把双栏、102 条键位、窗口规则和微信显隐脚本脱敏整理成一套可安装的 dotfiles，附几个真正花时间的坑。">
+<meta name="date" content="2026-12-08">
+<meta name="tags" content="Wayland, Umbriel, Noctalia, dotfiles">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-08 · Wayland · Umbriel · Noctalia · 约 7 分钟</p>
+  <h1>把 Umbriel + Noctalia 这套桌面收拾成 dotfiles，顺手开源</h1>
+
+  <h2>这次真的没再换</h2>
+  <p>我用 Plasma 6 用了很久，中间装过一次 COSMIC，当天就回滚了；后来在 labwc 上住了一阵，十二月初换到 <strong>Umbriel + Noctalia</strong>。到今天一周多，配置没再推倒重来，每天开机就是干活，最多调一下栏上哪个组件放左边。对我来说这就算稳定了。</p>
+  <p>稳定的直接好处是：终于敢把配置当「成品」而不是「施工现场」来整理。于是花了一个晚上脱敏、补安装脚本、写说明，把这一套放成了公开仓库：</p>
+  <pre><code>https://github.com/lovesion/umbriel-noctalia-dotfiles</code></pre>
+  <p>这篇记一下里面有什么、哪些地方是真花时间的，以及脱敏时具体删了什么。</p>
+
+  <h2>先把两个名字分清</h2>
+  <p><strong>Umbriel 是合成器</strong>，管窗口、工作区、键位、窗口规则、输出和输入；<strong>Noctalia 是桌面壳</strong>，管栏、启动器、通知、锁屏、OSD、插件。它们不是 KDE 的某个组件，也不是「另一个 GNOME」。登录后 Umbriel 起会话，Noctalia 作为客户端连上来，两边通过 IPC 互相调用：</p>
+  <pre><code>umbriel msg window-focus &lt;id&gt;
+noctalia msg volume-up
+noctalia msg panel-toggle launcher</code></pre>
+  <p>这个分工决定了配置放哪：键位、窗口规则、输出在 Umbriel；栏上放什么、主题、通知过滤在 Noctalia。两边各有一份配置，而且 Noctalia 那份还分成「静态配置」和「状态文件」，后面会踩到。</p>
+
+  <h2>双栏：上面看状态，下面管窗口</h2>
+  <p>我把 Noctalia 配成上下两条栏。上栏从左到右是启动器、显示器、设置、Umbriel 状态、工作区、活动窗口；中间放咖啡因、日期、时钟、媒体、歌词、音频可视化；右边是网络、蓝牙、音量、亮度、关屏按钮、电池、控制中心、会话、托盘、截图、录屏、通知。下栏只放三样：CPU/RAM/网络速率、taskbar、剪贴板和键盘锁状态。</p>
+  <p>这样分的原因是 taskbar 很占横向空间，和状态图标挤在一行会互相抢位置。拆成两行之后，上栏可以一直很薄，下栏只在需要找窗口时看。</p>
+  <p>上栏还留了一块 <code>dead_zone</code> 接滚轮：指针压在栏上时，<code>Mod+滚轮</code> 仍然能切工作区。否则滚轮事件会被栏吃掉，鼠标一移到顶上就失灵。</p>
+
+  <h2>配置分三层，最坑的是「状态文件」</h2>
+  <p>整理的时候先把文件关系画清楚，不然装完发现少一半设置：</p>
+  <ul>
+    <li><code>~/.config/umbriel/config.toml</code>：合成器主配置，键位、环境、窗口规则都在这里；</li>
+    <li><code>~/.config/umbriel/outputs.toml</code>：显示器单独一份，由 <code>[include]</code> 引入，插件会整份重写；</li>
+    <li><code>~/.config/noctalia/config.toml</code>：Noctalia 的静态配置，通知过滤、插件参数；</li>
+    <li><code>~/.local/state/noctalia/settings.toml</code>：栏位、主题、组件实例，Noctalia 自己维护的状态文件。</li>
+  </ul>
+  <p>最后一个是重点。<code>settings.toml</code> 不在 <code>.config</code> 里，平时也不会去手改，但它才是「栏长什么样」的真正来源。装 dotfiles 时如果 Noctalia 正在跑，它内存里有一份状态，下次写盘会把你刚覆盖的文件冲掉——表现就是「装完重启，配置又变回去了」。所以安装脚本会先 <code>pgrep noctalia</code>，检测到运行中就直接拒绝，要求先退会话。</p>
+  <p><code>outputs.toml</code> 同理：它是 umbriel-displays 插件的产物，每次改显示器都会被整份重写。所以主配置里不能写 <code>[output.*]</code>，写了也会被 include 覆盖。</p>
+
+  <h2>102 条键位：一旦自定义就是整体替换</h2>
+  <p>Umbriel 的 <code>[keybinds]</code> 有个容易忽略的行为：这张表一旦出现，就<strong>整体替换</strong>内置键位，不是往上叠。也就是说你写了 10 条，剩下几百条默认键位就都没了。我从 labwc 迁过来时按功能分组列全，最后是 102 条。</p>
+  <p>迁移里唯一真正的冲突是 <code>Mod+Shift+R</code>：Umbriel 默认拿它循环窗口宽度，而 labwc 里这个键是「重载配置」。用久了肌肉记忆改不掉，最后保留重载，把宽度循环挪到 <code>Mod+R</code>，增减宽度用 <code>Mod+Equal</code> 和 <code>Mod+Ctrl+Minus</code>。这种「哪个习惯更值钱」的取舍，配置文件里只能靠注释记下来，不然半年后自己都忘了为什么这么改。</p>
+  <p>工作区是 10 个，<code>Mod+1..9</code> 直接切，<code>Mod+0</code> 切第 10 个；<code>Mod+Shift+数字</code> 把窗口带过去，<code>Ctrl+Alt+数字</code> 只把窗口送过去、人留下。滚轮切工作区加了 150ms 冷却，不然高分辨率鼠标一格能跳三个桌面。</p>
+
+  <h2>Wayland 客户端不能自己定位</h2>
+  <p>以前在 X11 里，程序可以自己决定「我出现在右上角、大小 1374x838」。Wayland 下这件事归合成器管，客户端只能申请，最终位置由窗口规则决定。所以 kitty 的固定大小、贴右上角，画中画的角落，Noctalia 面板的浮动尺寸，全部写在 <code>[[window_rule]]</code> 里：</p>
+  <pre><code>[[window_rule]]
+match.app_id = "^kitty$"
+default_floating = true
+default_floating_size_px = { width = 1374, height = 838 }
+default_position = { x = 1166, y = 10, anchor = "top_left" }</code></pre>
+  <p>这些数字是按 2560x1600 的 16:10 屏调的，换屏必须跟着改。我在仓库里标了 <code>MACHINE</code>，免得别人 clone 下来以为能直接用。</p>
+
+  <h2>模糊其实有两套</h2>
+  <p>Umbriel 的模糊分「缓存壁纸」和「实时内容」两种。栏和桌面组件贴在壁纸上，背后基本不变，用缓存的壁纸模糊就够，便宜；通知、dock、面板、OSD 浮在窗口上，背后内容一直在动，必须实时模糊，代价高。所以配置里是两条图层规则：一条给所有 <code>noctalia-*</code> 开模糊，另一条单独把会浮在窗口上的几类设成 <code>blur_optimized = false</code>。</p>
+  <p>效果上，栏是「磨砂壁纸」，面板是「磨砂窗口」，前者几乎不耗 GPU，后者只在面板打开时花一点。这比一刀切全开实时模糊省太多。</p>
+
+  <h2>微信/QQ：别用「移出屏幕」假装隐藏</h2>
+  <p>这是我花时间最多的一块。Linux 微信和 QQ 都是 XWayland 客户端，想要一个快捷键「显示/隐藏」，网上常见做法是把窗口移到屏幕外，或者用 <code>xdotool windowunmap</code>。两种都会出问题：移出屏幕后合成器停止合成这个窗口，应用帧回调停摆，唤回来是黑框；外部 unmap 一个已经收进托盘的窗口，应用不认为自己可见，也不会重绘。</p>
+  <p>现在的做法按状态分三种：窗口可见且聚焦 → 发合成器原生最小化（窗口还活着，缓冲不丢）；最小化或隐藏 → 还原并聚焦；窗口不在管理列表（收进托盘或没开）→ 先发 StatusNotifierItem 的 <code>Activate</code>，等价于点托盘图标，等窗口出现再显式聚焦；托盘也没有才启动应用。</p>
+  <p>微信还多一个条件：必须跑 Wayland 原生。启动时要去掉 <code>DISPLAY</code>，加上 <code>QT_QPA_PLATFORM=wayland</code>。只要它看见 <code>DISPLAY</code>，截图就会走 X11 抓屏，截出来是空白；去掉之后才会走自己的 Wayland 捕获，并且通过 XDG portal 注册全局快捷键，<code>Ctrl+Alt+A</code> 才能在任意窗口里用。Umbriel 这边再用 <code>[global_shortcuts."wechat"]</code> 批准一次。</p>
+
+  <h2>脱敏到底删了什么</h2>
+  <p>公开仓库和提交历史都是能被翻的，所以不是「把用户名替换成 xxx」就完事。这次逐项过了一遍：</p>
+  <ul>
+    <li>所有绝对路径改成 <code>@HOME@</code>，安装时用 <code>sed</code> 换成真实 <code>$HOME</code>；仓库里不出现用户名；</li>
+    <li>显示器型号串（面板厂 + 型号）换成通用的 <code>eDP-1</code> 示例；</li>
+    <li>删掉 <code>[location]</code> 里的城市、Steam 账号、壁纸和 mpvpaper 缓存路径；</li>
+    <li>删掉按输出保存的锁屏布局，Noctalia 首次锁屏会自己重建；</li>
+    <li>界面字体从带微信表情字形的本地字体改回 <code>Noto Sans</code>；</li>
+    <li>代理段只留注释示例，不写死端口；</li>
+    <li>两个本地插件（一个自己写的、一个改过的）不放进仓库，<code>[plugins]</code> 里只保留公开来源。</li>
+  </ul>
+  <p>安装脚本本身也不碰 <code>outputs.toml</code> 已有文件，只在缺失时种一份示例；所有被覆盖的文件先备份到 <code>~/.dotfiles-backup-时间戳</code>。装完自动跑一次 <code>umbriel config validate</code>，配置语法错会直接指出来。</p>
+
+  <h2>怎么装，以及别指望开箱即用</h2>
+  <pre><code>git clone https://github.com/lovesion/umbriel-noctalia-dotfiles.git
+cd umbriel-noctalia-dotfiles
+./install.sh --dry-run
+./install.sh</code></pre>
+  <p>仓库里只有配置和脚本，不带任何二进制、字体、壁纸或第三方插件。依赖在 README 里列了表：Umbriel、Noctalia、几个公开插件、wofi、kitty、luciole，显隐脚本还要 python3、xdotool 和 dbus。装完至少改两处：<code>outputs.toml</code> 的接口名和分辨率，以及键位里微信/QQ 那几条（不用就删）。</p>
+  <p>版本也写清楚：Umbriel <code>0.1.0.r1813</code>，Noctalia <code>5.6.0</code>，<code>settings.toml</code> 的 <code>config_version = 20</code>。这两个项目都还在快速迭代，字段和插件 ID 会变；升级后配置被重写不奇怪，先看插件市场里的实际 ID。</p>
+  <p>第一次登录建议留一个 TTY（<code>Ctrl+Alt+F2</code>）。再稳的配置也可能因为一块屏、一个字体、一次升级进不去会话，有 TTY 就能改回来。</p>
+
+  <h2>在哪拿</h2>
+  <p>仓库：<a href="https://github.com/lovesion/umbriel-noctalia-dotfiles">lovesion/umbriel-noctalia-dotfiles</a>，MIT。键位表单独放在 <code>docs/keybinds.md</code>，不想读整份 TOML 可以先看那张表。</p>
+  <p>如果你也在用 Umbriel 或 Noctalia，欢迎直接抄；如果发现哪条规则在你的机器上是错的，开 issue 比私信有用——我这边只有一块 16:10 屏和一个固定分辨率，很多边界情况没覆盖到。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>
