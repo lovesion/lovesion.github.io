@@ -138,7 +138,6 @@ curl -s http://127.0.0.1:3499/quota</code></pre>
 # 或者 shell
 claude plugin install cc-session-hud --marketplace lovesion/cc-session-hud</code></pre>
   <p>装完不用配置：默认英文标签、只画左侧统计。想要中文就把 <code>language</code> 设成 <code>zh</code>；想接配额就填 <code>quotaUrl</code> 和两条 <code>quotaPath</code>。我在 Claude Code 2.1.335 上跑这一版，<code>claude plugin validate .</code> 返回 passed，只有一条「缺 icon」的警告。</p>
-  <p>最后说一句数据：这条 HUD 自己不收集任何东西，会话结束数字就没了，唯一的持久化是配额那格最多一分钟写一次的缓存读数。</p>
 
   <section class="comments">
     <h2>评论</h2>
