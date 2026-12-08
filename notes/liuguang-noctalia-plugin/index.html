@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>liuguang-noctalia：给流光补上 Wallpaper Engine 工坊，再塞进 Noctalia 的栏里</title>
+<meta name="description" content="给流光动态壁纸写一个 Noctalia 插件：bar 胶囊显示播放状态和帧率，五页 TUI 风格面板管媒体库、显示器、转场，还补了上游没有的 Wallpaper Engine 创意工坊浏览、订阅和下载。">
+<meta name="date" content="2026-12-09">
+<meta name="tags" content="Wayland, Noctalia, Liuguang, 插件">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-09 · Wayland · Noctalia · Liuguang · 约 8 分钟</p>
+  <h1>liuguang-noctalia：给流光补上 Wallpaper Engine 工坊，再塞进 Noctalia 的栏里</h1>
+
+  <h2>为什么是栏，不是又一个窗口</h2>
+  <p>流光（Liuguang）在这台机器上已经跑了很久，动态壁纸在底下循环，平时根本想不起来它。但只要想暂停一下、换一张、或者看看 4K 视频到底有没有丢帧，还是得开终端敲 <code>liuguangctl</code>。GUI 和 TUI 都有，可它们都是「专门去操作壁纸」的界面——为了一个暂停按钮切窗口，不值。</p>
+  <p>而 Noctalia 的栏一直在。桌面是 Umbriel + Noctalia，上栏本来就有媒体、歌词、CPU 这些状态。于是想把流光的控制端做成插件：栏上一个小胶囊，平时显示在放什么、多少帧；点开是一块五页的控制台。没有新的常驻进程，也不改流光本身。</p>
+  <p>这五页里有一页值得单独说：创意工坊。流光自己是播放引擎，不提供 Wallpaper Engine 工坊入口，浏览、订阅、下载这套是插件补的。后面会展开。</p>
+
+  <h2>先看 Noctalia 插件能长成什么样</h2>
+  <p>Noctalia 的插件是 Luau，一个目录里放 <code>plugin.toml</code> 和几个入口脚本。一个插件可以同时声明三种东西：</p>
+  <pre><code>[[service]]   # 无头逻辑，跟着 Shell 生命周期跑
+[[widget]]    # 栏上的胶囊
+[[panel]]     # 点开的浮动面板</code></pre>
+  <p>这正好对上要做的三件事。于是 <code>plugin.toml</code> 里只写了这三段，再给面板定个 560×520 的尺寸：</p>
+  <pre><code>id = "lovesion/liuguang"
+plugin_api = 43
+
+[[service]]
+id = "service"
+entry = "service.luau"
+
+[[widget]]
+id = "liuguang"
+entry = "widget.luau"
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 560
+height = 520
+capture_keys = ["escape", "up", "down", "left", "right", "return", "p", "n", "r"]</code></pre>
+  <p><code>capture_keys</code> 这一行后面会单独说，它是个坑。</p>
+
+  <h2>只让一个地方碰 liuguangctl</h2>
+  <p>插件里最容易被写坏的结构，是「谁想用谁就 spawn 一次」。胶囊要状态、面板要状态、点一下按钮还要状态，如果每处都执行 <code>liuguangctl --json status</code>，两秒一轮，很快就会叠出一堆同时跑的进程；面板正在重绘时回调再进来，数字还会互相覆盖。</p>
+  <p>所以只留 <code>service</code> 一个宿主。它每 2 秒跑一次 <code>liuguangctl --json status</code>，加了三道闸：同一时间只允许一个请求在飞（<code>inFlight</code>），飞行中再来的请求合并成一次待办（<code>pending</code>），两次启动之间至少隔 800ms。返回的 JSON 先卡 1MB 上限，再只挑 UI 真正要的字段发布到 <code>noctalia.state["liuguang_status"]</code>。胶囊和面板都只订阅这个 key，自己不执行命令。</p>
+  <p>错误也走同一条路。缺 <code>liuguangctl</code>、超时、非零退出、返回不是 JSON、返回太大，分别映射成 <code>not_installed</code> / <code>timed_out</code> / <code>failed</code> / <code>no_data</code> / <code>too_large</code>，胶囊显示一个红点，tooltip 里写具体原因。这样出错时不会看到「一直在转圈」，而是知道是没装、还是守护进程没起。</p>
+  <p>反向的控制也一样。面板不直接执行命令，而是把动作写进 <code>liuguang_command</code>，service 监听这个 key，按白名单分发：</p>
+  <pre><code>if action == "pause" then
+    runCli({ "pause", cmd.output })
+elseif action == "resume" then
+    runCli({ "resume", cmd.output })
+elseif action == "next" then
+    runCli({ "next", cmd.output })
+elseif action == "set" then
+    runCli({ "set", path, "--output", output, "--pin" })
+end</code></pre>
+  <p>每条命令都带一个 <code>nonce</code>，保证这次写入是一个新值，而不是复用上一次的状态。参数统一做 shell 引号转义，路径里有空格或单引号也不会散架。</p>
+
+  <h2>胶囊只显示三个东西</h2>
+  <p>栏上空间有限，最后只留了：一个 6px 的状态点、当前媒体文件名、帧率。播放时点是主色，暂停时是次色，Idle 或出错时是灰/红。文件名最多 150px，超了截断；帧率只在视频真的有 fps 时显示，图片壁纸不硬凑一个 0。</p>
+  <p>tooltip 里放得下更多：状态、完整文件名、解码路径（比如 <code>vaapi:zero-copy(dmabuf-xrgb)</code>）、输出、运行时长、是不是 DMA-BUF。左键开面板，右键暂停/恢复。这两个动作之外没做菜单，越简单越不容易误触。</p>
+
+  <h2>五页，按「出问题时先看哪」排</h2>
+  <p>面板是 TUI 风格：等宽数字、细线、状态点、主色高亮，尽量像终端里的 <code>liuguangctl tui</code>，而不是一块卡片式设置页。五页分别是总览、媒体库、显示器、设置、工坊。</p>
+  <p><strong>总览</strong>是排障入口。上面三块大数字：当前 FPS、已呈现帧、丢帧/失败；下面一行行是状态、媒体、解码路径、输出和模式、运行时长、后端。视频有没有真的在零拷贝，看 <code>decoder</code> 和 <code>DMABUF</code> 两行就知道。底部是暂停/恢复、下一张、刷新。</p>
+  <p><strong>媒体库</strong>是日常用得最多的一页。这里有个限制：流光的 GUI 有 <code>list_media</code> IPC，但 <code>liuguangctl</code> 的 CLI 没暴露媒体列表。所以插件不能问引擎「你有哪些壁纸」，只能自己扫 <code>[library].root</code>。为了不引入 TOML 解析器，直接从 <code>config.toml</code> 里找 <code>[library]</code> 段的 <code>root = "..."</code> 一行；找不到就退回 <code>~/视频</code>、<code>~/Videos</code>、<code>~/图片</code> 这些常用目录。</p>
+  <p>缩略图用 ffmpeg 抽，视频先 <code>-ss 2</code> 再取第一帧，统一裁成 320×180，按路径的 FNV-1a 哈希命名缓存。关键是只给当前页的 12 项生成，不是打开面板就把整个目录跑一遍；翻页再补下一页。4 列、每页 12 个，当前播放的那张有 <code>▶</code> 和高亮边框。</p>
+  <p><strong>显示器</strong>页调 <code>liuguangctl --json outputs</code>，列输出名、模式、连接状态。<strong>设置</strong>页放转场效果、重载配置、重新扫描这些低频操作。切页可以点 tab，也可以用 <code>1</code>–<code>5</code>。</p>
+
+  <h2>工坊：上游没有，这块是插件自己补的</h2>
+  <p>先把边界说清楚：流光自己是播放引擎，GUI、TUI、<code>liuguangctl</code> 都只到「本地媒体库」这一层，没有 Wallpaper Engine 创意工坊的入口。所以工坊不是把上游功能搬进 Noctalia，而是插件额外补的一层：浏览、筛选、订阅、下载、识别已下载，最后才交给 <code>liuguangctl set</code>，这些全在插件侧完成。</p>
+  <p>Steam 创意工坊没有公开直链，Wallpaper Engine 的内容只能由 Steam 客户端或登录过的 <code>steamcmd</code> 拉。做了这层之后，面板里可以直接按类型（Video / Scene / Web / 全部）、排序（热门 / 最新 / 评分）、关键词翻页，已下载的标 <code>✓</code>，能直接应用。</p>
+  <p>第一版想在 Luau 里直接抓页面、解析 JSON。结果很快撞墙：工坊的 SSR 页面大约 550KB，<code>noctalia.runAsync</code> 的回调有 CPU 预算，在回调里做字符串查找和 JSON 解析会超时，严重时整块面板卡住。最后改成把抓取和解析丢给一个 python 子进程，Luau 只接收处理好的小 JSON。缩略图也在 python 里用 8 个线程并发下，缓存到插件数据目录。这个分工不优雅，但稳定。</p>
+  <p>订阅/取消订阅走 Steam Web API 的 <code>IPublishedFileService</code>，这里有个容易踩的细节：Service 接口必须用 <code>input_json</code> 表单体 POST，裸 query 或 GET 会直接 400。下载则交给 <code>steamcmd</code>，第一次要手动登录一次，token 缓存之后插件就能直接下。下载完读 <code>project.json</code> 的 <code>file</code> 字段，找到实际媒体文件，再调 <code>liuguangctl set ... --pin</code>。</p>
+  <p>限制也写在这里：流光只能播视频和图片，工坊里的 Scene / Web 类型即使下下来也应用不了；单条视频常见 0.5–1.5GB；Steam 固定 30 条一页，<code>numperpage</code> 传了也不认。</p>
+
+  <h2>几个没绕过去的坑</h2>
+  <p><strong>数字键切页可能不生效。</strong> <code>onKey</code> 里写了 <code>1</code>–<code>5</code>，但 <code>plugin.toml</code> 的 <code>capture_keys</code> 只注册了方向键、回车、Esc 和 P/N/R。部分 Noctalia 版本不认数字键名，所以实际用的时候多半还是点 tab。这不是设计选择，是 API 的现状；写进注释，免得下次自己以为代码没跑。</p>
+  <p><strong>它不是完整的 TUI。</strong> <code>liuguangctl tui</code> 里的播放列表编辑、收藏、逐项参数调整，这里都没有。面板只覆盖「看状态、换壁纸、暂停、下一张、转场」这些每天会用的动作，剩下的还是回终端。</p>
+  <p><strong>缓存不会自己清。</strong> 缩略图按路径哈希存，文件改名或删掉就会留下孤儿；工坊缩略图也一样。量不大，但迟早要加一个清理入口。</p>
+  <p><strong>工坊抓取依赖页面结构。</strong> 那个 python 脚本是从 SSR HTML 里找 <code>"results":</code> 再截数组，Steam 一改版就得跟着改。它内嵌在 <code>service.luau</code> 里，升级插件时注意别把这段覆盖掉。</p>
+  <p><strong>密钥是明文的。</strong> <code>steam_api_key</code>、可选的 <code>steam_password</code> / <code>steam_guard</code> 都存在 Noctalia 的 <code>settings.toml</code> 里。API key 只能查公开数据、替账号管理订阅，不能改密码，泄露了去开发者页面吊销重生成即可；密码则建议只在首次登录时临时填，token 缓存后清空。</p>
+
+  <h2>怎么装</h2>
+  <p>插件不链接流光源码，只依赖 <code>liuguangctl</code> 的命令行和 JSON 输出，所以可以单独发版；工坊那套发现、订阅和下载也完全在插件侧，不要求上游加接口。仓库是 <a href="https://github.com/lovesion/liuguang-noctalia-plugin">lovesion/liuguang-noctalia-plugin</a>，MIT：</p>
+  <pre><code>git clone https://github.com/lovesion/liuguang-noctalia-plugin
+./liuguang-noctalia-plugin/install.sh --reload
+
+noctalia msg plugins enable lovesion/liuguang
+# 然后在 设置 → 状态栏 里添加 Liuguang Control 胶囊</code></pre>
+  <p>依赖只有四个：流光本体（<code>liuguangctl</code>）、<code>ffmpeg</code>（缩略图）、<code>python3</code>（工坊抓取）、<code>steamcmd</code>（可选，下载用）。没有它们也能装，只是对应页面会提示缺什么。这套是在 liuguang <code>0.4.0</code>、Noctalia <code>5.6.0</code>、<code>plugin_api = 43</code> 上验证的。</p>
+  <p>如果你的桌面也是 Umbriel + Noctalia，装上之后栏里会多一个点；不是的话，这个插件没什么用——它本来就是为这块栏写的。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>

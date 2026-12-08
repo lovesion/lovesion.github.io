@@ -5,8 +5,15 @@
     <link>https://lovesion.github.io/</link>
     <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
     <language>zh-CN</language>
-    <lastBuildDate>Tue, 08 Dec 2026 16:57:23 +0000</lastBuildDate>
+    <lastBuildDate>Tue, 08 Dec 2026 18:25:49 +0000</lastBuildDate>
     <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>liuguang-noctalia：给流光补上 Wallpaper Engine 工坊，再塞进 Noctalia 的栏里</title>
+      <link>https://lovesion.github.io/notes/liuguang-noctalia-plugin/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/liuguang-noctalia-plugin/</guid>
+      <pubDate>Wed, 09 Dec 2026 00:00:00 +0000</pubDate>
+      <description>给流光动态壁纸写一个 Noctalia 插件：bar 胶囊显示播放状态和帧率，五页 TUI 风格面板管媒体库、显示器、转场，还补了上游没有的 Wallpaper Engine 创意工坊浏览、订阅和下载。</description>
+    </item>
     <item>
       <title>把 Umbriel + Noctalia 这套桌面收拾成 dotfiles，顺手开源</title>
       <link>https://lovesion.github.io/notes/umbriel-noctalia-dotfiles/</link>
