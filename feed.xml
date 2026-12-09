@@ -5,8 +5,15 @@
     <link>https://lovesion.github.io/</link>
     <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
     <language>zh-CN</language>
-    <lastBuildDate>Tue, 08 Dec 2026 18:25:49 +0000</lastBuildDate>
+    <lastBuildDate>Wed, 09 Dec 2026 18:26:02 +0000</lastBuildDate>
     <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>给 Noctalia 减掉 30 MB：一次只碰内存的改造</title>
+      <link>https://lovesion.github.io/notes/noctalia-memory-reclaim/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/noctalia-memory-reclaim/</guid>
+      <pubDate>Thu, 10 Dec 2026 00:00:00 +0000</pubDate>
+      <description>凌晨的 headless 会话里，Noctalia 占着 145 MB。这篇记录一次不动架构的内存改造：先量插件 VM 和文件页，再做冷页回收，以及两条被实测否掉的优化。</description>
+    </item>
     <item>
       <title>liuguang-noctalia：给流光补上 Wallpaper Engine 工坊，再塞进 Noctalia 的栏里</title>
       <link>https://lovesion.github.io/notes/liuguang-noctalia-plugin/</link>

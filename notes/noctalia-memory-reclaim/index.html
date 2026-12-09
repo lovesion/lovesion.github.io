@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>给 Noctalia 减掉 30 MB：一次只碰内存的改造</title>
+<meta name="description" content="凌晨的 headless 会话里，Noctalia 占着 145 MB。这篇记录一次不动架构的内存改造：先量插件 VM 和文件页，再做冷页回收，以及两条被实测否掉的优化。">
+<meta name="date" content="2026-12-10">
+<meta name="tags" content="Wayland, Noctalia, 内存, C++">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-10 · Wayland · Noctalia · 内存 · 约 9 分钟</p>
+  <h1>给 Noctalia 减掉 30 MB：一次只碰内存的改造</h1>
+
+  <p>凌晨一点半，headless 的 umbriel 里只跑着一个 Noctalia、一张壁纸和上下两条 bar。<code>smaps_rollup</code> 报出来的 PSS 是 145 MB。</p>
+  <p>这个数字不算意外。Noctalia v5 是 2026 年重写的版本，C++23、手写 OpenGL ES、不依赖 Qt 和 GTK，功能铺得很全，代价就是常驻内存按百 MB 算。真正让我坐下来的是另一个问题：<strong>如果一行渲染代码都不改，只动内存策略，能拿回多少？</strong></p>
+  <p>于是有了这轮改造。它最后把 PSS 压到 101–103 MB，也顺手否掉了两个看起来更划算的方案。下面按当时做的顺序写。</p>
+
+  <h2>先把账算清</h2>
+  <p>读源码时，有几件事直接决定了哪些手段有意义。Arch 包已经链接了 jemalloc，<code>main.cpp</code> 里也调过 <code>narenas:2</code>、<code>dirty_decay_ms=1000</code>、<code>muzzy_decay_ms=5000</code>，堆参数这条基本没有余量。整个进程只在启动阶段做过一次 <code>allocator_trim</code>，之后不再回收；仓库里也搜不到 <code>madvise</code>。窗口、设置页、插件商店开过一次之后留下的冷代码页，会一直占着。</p>
+  <p>另一边，二进制 28 MB，其中 <code>.text</code> 占 23.6 MB；文本走 Cairo + Pango，整串光栅化后上传成 GL 纹理，缓存上限 32 MiB；插件是 Luau VM，一个 entry 一个 VM。也就是说，能动的只有两处：文件页和堆。但「能抄」不等于「抄了有用」——热工作集回填的速度可能把收益全吃掉。</p>
+  <p>所以第一件事不是写回收器，而是加计量。在 <code>LuauHost</code> 里把分配计数改成 atomic，注册一张全局 VM 表，再加一个 <code>noctalia msg plugins stats</code>。真实会话里输出是这样：</p>
+<pre><code>plugin local/liuguang 3776 KiB 3 vms
+  local/liuguang:liuguang 656 KiB
+  local/liuguang:panel 2153 KiB
+  local/liuguang:service 966 KiB
+...
+total 22209 KiB across 24 vms / 11 plugins</code></pre>
+  <p>三个基线随后出来了：只跑 service 时 11 个 VM、9.4 MiB；栏上的 widget 都实例化后 19 个、14.8 MiB；设置面板和启动器都开过之后 24 个、21.7 MiB。单个空 VM 的基础开销在 0.45–0.7 MiB 之间。这个数字先记下，后面会用它否掉一条重构。</p>
+
+  <h2>回收冷页，顺手拆掉一个会崩的坑</h2>
+  <p>回收器放在新增的 <code>src/system/memory_trim.cpp</code>：扫 <code>/proc/self/smaps</code>，挑出文件映射，再逐页读 <code>/proc/self/pagemap</code>，只对「present 且 file-backed」的干净页做 <code>MADV_DONTNEED</code>，按连续段发起。</p>
+  <p>这里有个坑，不逐页看就会踩：<strong>私有文件映射里的 COW 页不能丢</strong>。重定位过的 <code>.data.rel.ro</code>、<code>.fini_array</code> 在 smaps 里和普通文件映射长得一样，一旦 <code>madvise</code> 掉，下次访问会恢复成文件里的未重定位内容，紧接着的间接调用就崩了。COW 页本质上是匿名页，所以看 pagemap 的两个位就够：</p>
+<pre><code>constexpr std::uint64_t kPresentBit    = 1ULL &lt;&lt; 63;
+constexpr std::uint64_t kFileBackedBit = 1ULL &lt;&lt; 61;
+const bool cleanFilePage =
+    (entry &amp; kPresentBit) != 0 &amp;&amp; (entry &amp; kFileBackedBit) != 0;</code></pre>
+  <p>除此之外还有几道保险：整个 mapping 只要出现一页匿名页或 swap 页，就整块跳过；只处理 <code>r-xp</code> 代码页和字体文件的 <code>r--p</code>，<code>.rodata</code>、fontconfig 缓存这类只读数据不碰；<code>/dev/</code>、<code>/memfd:</code>、<code>(deleted)</code> 一律跳过；pagemap 不可用时退化成「只丢可执行页」，宁少勿多。</p>
+  <p>接入主循环时也没有加周期性 tick。poll 的超时取「距下次回收还剩多久」和现有超时里更小的那个，安静时就一直睡到回收时刻。</p>
+
+  <h2>第一版，一次都没触发</h2>
+  <p>最初的判定是「空闲 30 秒后回收」：poll 返回后看看有没有事件，没有就认为闲着。跑 150 秒，<code>Pss_File</code> 从 55.9 MB 涨到 63.9 MB，回收一次都没发生。</p>
+  <p>原因很朴素：栏上的时钟每秒重绘，Wayland fd 永远有事件，这个 shell 根本没有「完全空闲」的时刻。改成固定 30 秒间隔之后，锯齿立刻出来了。debugoptimized 构建下的第一次时间线是这样的：20 秒时文件页 59.3 MB、PSS 146.7 MB；25 秒首次回收，掉到 26.2 MB 和 113.6 MB；随后二三十秒回填到 34–35 MB、122–124 MB；再往后每 30 秒左右重复一次，每次大约 −30 MB。</p>
+  <p>丢掉 33 MB，回来 8–10 MB，稳态净收益 24–25 MB。回来的这部分就是热工作集。</p>
+
+  <h2>数字</h2>
+  <p>换成 ReleaseFast、同一套真实配置（11 个插件、两条 bar、壁纸）再跑，结果比调试构建更好看。未打补丁的发行包稳态是 PSS 156 MB、文件页 60 MB；打完补丁后，回收前 145 MB，首次回收后 112 MB，稳态落在 101–103 MB。文件页 55 → 22 → 22–27 MB。匿名内存要到 70–75 秒才动，从 90 MB 掉到 75 MB，那是 jemalloc purge 把设置窗口和插件商店留下的碎片还了回去。</p>
+  <p>真实会话里不能直接拿这些绝对值和别的进程比。共享库会被摊薄，PSS 天然偏低。写这篇时进程已经跑了 4 小时 24 分：<code>Pss_File</code> 仍然是 14.4 MB，没有回到 30 MB 以上；PSS 68.2 MB，匿名 53.7 MB，RSS 98.6 MB。文件页稳住，才说明回收不是只在测试里好看。</p>
+
+  <h2>两条看起来更划算的路</h2>
+  <p>第一反应其实是调缓存。代码里 <code>kMaxCacheBytes = 32 MiB</code>，看起来是个明显的旋钮。把上限降到 8 MiB，同一负载实测：idle 只少 0.6 MB，设置窗口第 3 轮少 2.8 MB，启动器第 3 轮少 4.9 MB，第 5 轮关闭后反而多了 3.1 MB。原因也简单——32 MiB 只是上限，正常界面峰值只有 10–14 MB，根本摸不到。已经改回去了：零收益，还多一点长列表反复光栅化的风险。</p>
+  <p>第二条更漂亮：一个插件通常有 bar、panel、service 三个 entry，现在是三个 <code>lua_State</code>、三份基础库。让同一插件的多个 entry 共用一个 VM，语义上可以做到完全兼容。但 <code>ScriptWorkerPool</code> 是全局 4 线程池，任务没有亲和性，而 Luau state 不是线程安全的——要共享，必须先加每插件串行执行器。</p>
+  <p>更关键的是收益。用 <code>plugins stats</code> 量出来，service-only 是 11 个 VM / 9.4 MiB，bar 都起来是 19 个 / 14.8 MiB。共享后每个插件最多留一个 VM，最多省 5 MiB 左右；只有「bar + service」这种组合才真的少一个。为 5 MiB 引入串行执行器和隔离语义变化，不划算。设计文档留在仓库里，等插件数量涨上来再翻。</p>
+
+  <h2>剩下的 50 多 MB</h2>
+  <p>之前拆解过一次（当时 PSS 66.3 MB），其中 50.5 MB 是匿名映射：87 个没有名字的 <code>rw-p</code>，最大的一个虚拟 74 MB、实驻 12.4 MB。形状上看，是 Mesa/GEM 图形缓冲加 jemalloc arena 两类东西，但内核不给名字。<code>drm fdinfo</code> 在这台 i915 上把 vram/gtt 全报 0，所以再往下拆需要加探针，靠现有数据分不开。</p>
+  <p>能确定的是几块：二进制热代码 8.5 MB；<code>libqalculate</code> 1.0 MB，计算器功能常驻；<code>libLLVM</code> RSS 7.7 MB 但 PSS 只有 0.8 MB，因为 umbriel 和其他进程也映射了它；剩下的库、字体、locale、pipewire 加起来约 5.6 MB。要继续压，只有三条路，都在匿名侧：关掉视频或动画壁纸、减少常驻表面（每个面板都带自己的离屏层）、给壁纸纹理和缩略图加上限。这三条我还没实测，不做承诺。</p>
+  <p>也是在这里，能看清这轮改造的边界：省的是「访问过、但再也不会碰」的冷页，不是整个进程。文本栈、依赖库、24 个插件 VM、28 MB 的二进制都还在，局部优化的落点就是 30–40 MB。再往下不是调参数，是换实现。</p>
+
+  <h2>装上，以及怎么退</h2>
+  <p>改动落在 <code>~/noctalia-vm-fork</code>，基于 main <code>6465dad</code>，拆成两个 commit：<code>8250daf</code> 做插件 VM 计量和 <code>msg plugins stats</code>，4 个文件；<code>c7c0d1b</code> 做冷页回收和主循环接入，7 个文件、482 行新增（含两份设计文档）。</p>
+  <p>ReleaseFast 全量构建通过后装进 <code>~/.local</code>，PATH 里排在 <code>/usr/bin</code> 前面，umbriel 的 autostart 和 <code>~/.config/autostart/noctalia.desktop</code> 也一起指到新路径：</p>
+<pre><code>~/.local/bin/noctalia --version
+# noctalia v5.7.0 (c7c0d1b5bb4d)</code></pre>
+  <p>系统包 5.6.0 没动。回退就是删掉这三处：</p>
+<pre><code>rm -rf ~/.local/bin/noctalia \
+       ~/.local/share/noctalia \
+       ~/.local/libexec/noctalia</code></pre>
+  <p>有两个前提。一是要重启一次会话才会换进程，umbriel 的 autostart 只在启动时执行一次。二是从 5.6 到 5.7 会走一次配置迁移，<code>[shell.screenshot]</code> 里删掉的 <code>close_on_copy</code> / <code>close_on_save</code> / <code>copy_on_close</code> 会在日志里报 warning，删掉那几行就好。</p>
+  <p>现在这个版本没有开关，固定 30 秒回收一次。真正的未知是手感：重缺页发生在动画或打开面板的第一帧时，会不会被看出来。headless 测不到，到目前为止用起来没什么异常感觉，但我没有量帧时间，这条只能算「未验证」。上游 PR 也还没提，先在自己机器上跑一段时间。</p>
+
+  <p>回头看，这轮最大的收获不是那 30 MB，而是三个更朴素的判断：缓存上限不等于缓存用量；「空闲」在每秒重绘的 shell 里不存在；能回收的只有冷页，热工作集一定会回来。这三条想清楚，剩下的就是照做。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>

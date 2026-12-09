@@ -42,6 +42,13 @@
     <ul class="post-list">
       <!-- LATEST:START -->
       <li>
+        <a href="notes/noctalia-memory-reclaim/">
+          <span class="post-title">给 Noctalia 减掉 30 MB：一次只碰内存的改造</span>
+          <span class="post-desc">凌晨的 headless 会话里，Noctalia 占着 145 MB。这篇记录一次不动架构的内存改造：先量插件 VM 和文件页，再做冷页回收，以及两条被实测否掉的优化。</span>
+          <span class="post-meta">2026-12-10 · Wayland · Noctalia · 内存 · C++</span>
+        </a>
+      </li>
+      <li>
         <a href="notes/liuguang-noctalia-plugin/">
           <span class="post-title">liuguang-noctalia：给流光补上 Wallpaper Engine 工坊，再塞进 Noctalia 的栏里</span>
           <span class="post-desc">给流光动态壁纸写一个 Noctalia 插件：bar 胶囊显示播放状态和帧率，五页 TUI 风格面板管媒体库、显示器、转场，还补了上游没有的 Wallpaper Engine 创意工坊浏览、订阅和下载。</span>
@@ -67,13 +74,6 @@
           <span class="post-title">win-launcher：填两个数，把整颗大核独占到 Windows 虚拟机</span>
           <span class="post-desc">一个 GTK4/libadwaita 虚拟机启动器：填核心数和内存就改好 libvirt 配置并拉起 Windows；vCPU 逐线程填满物理大核，模拟器吸收剩余大核，宿主只能留在小核。</span>
           <span class="post-meta">2026-12-06 · libvirt · KVM · GTK4 · 虚拟化</span>
-        </a>
-      </li>
-      <li>
-        <a href="notes/calico/">
-          <span class="post-title">calico：给 fastfetch 做一块对齐的仪表盘</span>
-          <span class="post-desc">从对齐、细线进度条到按发行版匹配的 OS 图标：把 fastfetch 配置做成一个能长期用的主题，并用 PKGBUILD 同时发布源码和签名二进制。</span>
-          <span class="post-meta">2026-12-04 · Arch · fastfetch · 主题</span>
         </a>
       </li>
       <!-- LATEST:END -->
