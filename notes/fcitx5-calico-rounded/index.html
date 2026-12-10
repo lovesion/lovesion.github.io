@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>微信里那块白底白字的候选框：开源 fcitx5 主题 calico-rounded</title>
+<meta name="description" content="字号 9 时默认候选框太胖，我写了一套紧凑圆角的 fcitx5 classicui 主题；结果进微信变成白底白字。这篇记微信内嵌候选窗为什么不认 SVG、尺寸怎么压下来，以及重载、字号、字体版权几个坑。">
+<meta name="date" content="2026-12-11">
+<meta name="tags" content="fcitx5, Wayland, 主题, 微信">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-11 · fcitx5 · Wayland · 主题 · 约 7 分钟</p>
+  <h1>微信里那块白底白字的候选框：开源 fcitx5 主题 calico-rounded</h1>
+
+  <p>我的候选窗字号一直开在 9。默认主题在这个字号下不算难看，就是太胖：候选词上下各留一大截空白，整个框比输入的内容高出一倍，横排拉满整行，竖排又宽得离谱。盯着看了几个月之后，决定自己画一套。</p>
+  <p>目标很朴素：深色半透明圆角面板，选中高亮贴着候选词，整体比默认矮三分之一。写完换上，在终端、浏览器、编辑器里都正常。然后打开微信，候选框变成了<strong>白底白字</strong>。</p>
+  <p>这篇记一下这块白底是怎么来的、怎么修的，以及做成一个能给别人装的仓库之后，又踩到了哪些坑。仓库在这里：</p>
+  <pre><code>https://github.com/lovesion/fcitx5-theme-calico-rounded</code></pre>
+
+  <h2>先在微信里翻车</h2>
+  <p>现象很有迷惑性：颜色是对的。候选文字的浅灰 <code>#f4f4f8</code>、选中时的蓝色描边、序号偏暗的灰，全是主题里写的值。只有底板和高亮不见了，退回成系统默认的白底。浅色字落在白底上，等于白底白字。</p>
+  <p>原因不在 fcitx5 本体。微信 4.x 的 Linux 版是个 AppImage，它<strong>把 fcitx5-qt 的候选窗代码静态编进了自己的二进制</strong>（<code>fcitx::FcitxCandidateWindow</code>），不走系统的 <code>libfcitx5-qt</code>。好处是不用额外依赖，代价是那份构建里没有 SVG 解码能力——既没链 librsvg，也没带 Qt 的 SVG 图片格式插件。于是 <code>theme.conf</code> 里的颜色照读，<code>panel.svg</code>、<code>selection.svg</code>、<code>prev.svg</code>、<code>next.svg</code> 全部加载失败，而且是静默失败：没有日志、没有提示，你只能看到一块白。</p>
+  <p>验证起来也快：把主题里的图片全换成同尺寸的 PNG，微信立刻正常。所以这不是「微信不支持 fcitx5 主题」，是「只支持 PNG 的那一半」。</p>
+
+  <h2>所以仓库里同时有 SVG 和 PNG</h2>
+  <p>主题资源我用 SVG 写，因为要改圆角、改描边透明度的时候改数字最省事；但 <code>theme.conf</code> 默认引用的是 PNG，这样微信和正常的 classicui 都能用同一套文件。PNG 由脚本从 SVG 生成，不是手画的第二份：</p>
+  <pre><code>./build-png.sh
+#   panel.svg -> panel.png (64x48)
+#   highlight.svg -> highlight.png (48x32)
+#   prev.svg -> prev.png (16x16)
+#   next.svg -> next.png (16x16)</code></pre>
+  <p>脚本里有一处不算优雅但必要的处理：尺寸直接从 SVG 的 <code>width</code> / <code>height</code> 属性里读，再传给 <code>rsvg-convert -w -h</code>。这几张图都是九宫格切图用的，一旦让转换器按默认 DPI 自己缩放，边框像素就不是整数了，圆角会糊。</p>
+
+  <h2>把框压矮，靠的是三个 margin</h2>
+  <p>classicui 没有「高度」这个选项，候选窗的高度完全由内边距和字号堆出来。字号 9 时，我最后调到的结果是：整个候选窗约 30px 高，选中高亮约 22px。真正起作用的几组值：</p>
+  <pre><code>[InputPanel/ContentMargin]
+Left=6
+Right=6
+Top=4
+Bottom=4
+
+[InputPanel/TextMargin]
+Left=4
+Right=5
+Top=2
+Bottom=2
+
+[InputPanel/Highlight/Margin]
+Left=2
+Right=2
+Top=2
+Bottom=2</code></pre>
+  <p>先削 <code>TextMargin</code> 的上下，它决定每个候选词自己的呼吸空间；再削 <code>ContentMargin</code>，它决定候选词和面板边缘的距离；最后 <code>Highlight/Margin</code> 把蓝色高亮收进候选词周边 2px。反过来的顺序会一直反复：先动外边距，里面的文字还是会撑出一块空白。</p>
+  <p>还有两个开关值得一起改。<code>FullWidthHighlight=False</code> 让高亮只包住「序号 + 候选词」，不会一路糊到右侧翻页箭头上；<code>LabelTextSizeFactor=79</code> 把序号缩到 79%，视觉上主次分明，也不占宽。面板本身是 <code>panel.svg</code>（64×48，<code>rx=14</code>），九宫格边框 <code>Background/Margin</code> 是 13——<strong>改圆角必须同步改这个 margin</strong>，否则拉伸区域会切到圆弧上，圆角直接变形。</p>
+
+  <h2>重载不是 fcitx5-remote -r</h2>
+  <p>调主题的时候最耗时间的不是配色，是「改完看不见效果」。我一开始习惯性 <code>fcitx5-remote -r</code>，改了十几轮都没反应，还以为配置写错了段。</p>
+  <p>实际上 <code>fcitx5-remote -r</code> 只重载全局配置，classicui 的主题和字号在 addon 自己的配置里，得单独通知它：</p>
+  <pre><code>gdbus call --session --dest org.fcitx.Fcitx5 --object-path /controller \
+  --method org.fcitx.Fcitx.Controller1.ReloadAddonConfig classicui</code></pre>
+  <p>这条命令现在写进了 <code>install.sh</code>：先试 gdbus，失败再退回 <code>fcitx5-remote -r</code>，至少不会什么都不做。另外 <code>classicui.conf</code> 的选项是平铺在文件根部的，不能包一层 <code>[ClassicUI]</code> 段——包了不会报错，只会被静默忽略，这跟上面那条「静默失败」是同一个毛病。</p>
+
+  <h2>表情字体：先打包，再拿掉</h2>
+  <p>让候选项里直接出微信表情，是 wetypex 的「WeTypeX WeChat Emoticons v1」字体在做的事：它把表情画成私用区字符（U+10F000–U+10F09B，共 156 个字形），候选框只要用这个字体就能显示。</p>
+  <p>我一开始图省事，把字体文件直接塞进仓库，<code>install.sh</code> 顺手装进系统字体目录（提交 <code>2b64a40</code>）。推上去之后觉得不对：字体版权归原权利人，MIT 的仓库里夹一个 TTF 说不清楚。第二天就撤了（<code>7ad23e0</code>），现在 <code>install.sh</code> 只做检测，发现没装就打印一段提示，README 里写清楚怎么自己从 wetypex 的安装目录取。仓库的体积也从那之后回到纯文本加四张小图。</p>
+  <p>字体这块还有一个具体的坑：<strong>字号必须是整数</strong>。</p>
+  <pre><code>Font=WeTypeX WeChat Emoticons v1 9</code></pre>
+  <p>写成 <code>9.5</code>，微信内嵌的那份解析会把整串当成字体族名去找，找不到就回落到默认字体和默认字号，表现是「主题只在微信里字号不对」。而字体本身只有表情字形，没有汉字和拉丁字母，Pango 和 Qt 都会按字形逐个回退到 Noto Sans CJK，所以把 <code>Font</code> 设成它，行高和宽度跟 <code>Font=Sans 9</code> 完全一样，不用重新调尺寸。这也是我把它写进 README 而不是做成开关的原因：它不影响排版，只影响表情能不能显示。</p>
+
+  <h2>仓库里有什么</h2>
+  <p><code>calico-rounded/</code> 一个目录就是全部主题：<code>theme.conf</code> 加面板、高亮、翻页箭头四组 SVG/PNG；<code>install.sh</code> 负责复制到 <code>~/.local/share/fcitx5/themes/</code>、备份同名旧版本、检测字体、通知重载；<code>build-png.sh</code> 改完 SVG 后重新出图。只依赖 fcitx5 自带的 <code>classicui</code>，不装任何 addon，卸载就是删一个目录。</p>
+  <p>实测环境是 fcitx5 5.1.25 / fcitx5-qt 5.1.17 / 微信 4.x，主题版本 1.1.1，MIT。中文 README 里有完整的尺寸调整对照表，英文版同步。</p>
+
+  <h2>没做的部分</h2>
+  <p>网上那种 9 列网格、顶部「45 候选 · 方向键选择」状态条、每个序号后面带灰色药丸底的候选框，是自定义 UI addon 画出来的，不是主题能做到的。classicui 只有两种布局：全部排一行，或者排一列；<code>theme.conf</code> 里也没有「每个 label 独立背景」这种字段。所以这个主题把单行/单列这个形态做到最顺眼就收手，不去硬凑一个假网格——凑出来的东西在换字号、换语言、换每页候选数的时候都会散架。</p>
+  <p>回头看不划算的地方也很清楚：一个主题文件不过两百来行配置加四张图，坑全都不在配置本身。解码器在别人的二进制里、重载走的是另一条 IPC、字号解析只认整数、字体版权得自己绕开。下次再有人问「为什么我改的主题只在微信里不生效」，希望这个仓库能让答案短一点。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>

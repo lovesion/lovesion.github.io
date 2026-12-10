@@ -42,6 +42,13 @@
     <ul class="post-list">
       <!-- LATEST:START -->
       <li>
+        <a href="notes/fcitx5-calico-rounded/">
+          <span class="post-title">微信里那块白底白字的候选框：开源 fcitx5 主题 calico-rounded</span>
+          <span class="post-desc">字号 9 时默认候选框太胖，我写了一套紧凑圆角的 fcitx5 classicui 主题；结果进微信变成白底白字。这篇记微信内嵌候选窗为什么不认 SVG、尺寸怎么压下来，以及重载、字号、字体版权几个坑。</span>
+          <span class="post-meta">2026-12-11 · fcitx5 · Wayland · 主题 · 微信</span>
+        </a>
+      </li>
+      <li>
         <a href="notes/noctalia-memory-reclaim/">
           <span class="post-title">给 Noctalia 减掉 30 MB：一次只碰内存的改造</span>
           <span class="post-desc">凌晨的 headless 会话里，Noctalia 占着 145 MB。这篇记录一次不动架构的内存改造：先量插件 VM 和文件页，再做冷页回收，以及两条被实测否掉的优化。</span>
@@ -67,13 +74,6 @@
           <span class="post-title">cc-session-hud：把 Claude Code 的会话状态压进一行</span>
           <span class="post-desc">一个 Claude Code 插件：在输入框上方常驻一行，显示轮次、步数、tok/s、token、缓存命中率和上下文占用，右侧可选挂两格配额；只读文档化引擎 API，不碰 DOM。</span>
           <span class="post-meta">2026-12-07 · Claude Code · 插件 · TypeScript · 终端</span>
-        </a>
-      </li>
-      <li>
-        <a href="notes/win-launcher/">
-          <span class="post-title">win-launcher：填两个数，把整颗大核独占到 Windows 虚拟机</span>
-          <span class="post-desc">一个 GTK4/libadwaita 虚拟机启动器：填核心数和内存就改好 libvirt 配置并拉起 Windows；vCPU 逐线程填满物理大核，模拟器吸收剩余大核，宿主只能留在小核。</span>
-          <span class="post-meta">2026-12-06 · libvirt · KVM · GTK4 · 虚拟化</span>
         </a>
       </li>
       <!-- LATEST:END -->

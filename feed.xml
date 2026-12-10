@@ -5,8 +5,15 @@
     <link>https://lovesion.github.io/</link>
     <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
     <language>zh-CN</language>
-    <lastBuildDate>Wed, 09 Dec 2026 18:26:02 +0000</lastBuildDate>
+    <lastBuildDate>Thu, 10 Dec 2026 18:54:14 +0000</lastBuildDate>
     <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>微信里那块白底白字的候选框：开源 fcitx5 主题 calico-rounded</title>
+      <link>https://lovesion.github.io/notes/fcitx5-calico-rounded/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/fcitx5-calico-rounded/</guid>
+      <pubDate>Fri, 11 Dec 2026 00:00:00 +0000</pubDate>
+      <description>字号 9 时默认候选框太胖，我写了一套紧凑圆角的 fcitx5 classicui 主题；结果进微信变成白底白字。这篇记微信内嵌候选窗为什么不认 SVG、尺寸怎么压下来，以及重载、字号、字体版权几个坑。</description>
+    </item>
     <item>
       <title>给 Noctalia 减掉 30 MB：一次只碰内存的改造</title>
       <link>https://lovesion.github.io/notes/noctalia-memory-reclaim/</link>
