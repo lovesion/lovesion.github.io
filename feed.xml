@@ -5,8 +5,15 @@
     <link>https://lovesion.github.io/</link>
     <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
     <language>zh-CN</language>
-    <lastBuildDate>Thu, 10 Dec 2026 18:54:14 +0000</lastBuildDate>
+    <lastBuildDate>Fri, 11 Dec 2026 18:09:33 +0000</lastBuildDate>
     <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>opencode-paste-attachment：让 OpenCode 的 Ctrl+V 接住文件管理器里的文件</title>
+      <link>https://lovesion.github.io/notes/opencode-paste-attachment/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/opencode-paste-attachment/</guid>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 +0000</pubDate>
+      <description>OpenCode TUI 的 Ctrl+V 只认文本和位图；从文件管理器复制文件时，剪贴板里是 text/uri-list。这篇记录一个 TUI 插件怎么把文件变成真正的附件，以及合成 paste 事件、@ 选择器和文件索引延迟这几个坑。</description>
+    </item>
     <item>
       <title>微信里那块白底白字的候选框：开源 fcitx5 主题 calico-rounded</title>
       <link>https://lovesion.github.io/notes/fcitx5-calico-rounded/</link>

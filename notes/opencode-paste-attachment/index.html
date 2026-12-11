@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>opencode-paste-attachment：让 OpenCode 的 Ctrl+V 接住文件管理器里的文件</title>
+<meta name="description" content="OpenCode TUI 的 Ctrl+V 只认文本和位图；从文件管理器复制文件时，剪贴板里是 text/uri-list。这篇记录一个 TUI 插件怎么把文件变成真正的附件，以及合成 paste 事件、@ 选择器和文件索引延迟这几个坑。">
+<meta name="date" content="2026-12-12">
+<meta name="tags" content="OpenCode, TUI, 插件, TypeScript, Wayland">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-12 · OpenCode · TUI · 插件 · TypeScript · 约 7 分钟</p>
+  <h1>opencode-paste-attachment：让 OpenCode 的 Ctrl+V 接住文件管理器里的文件</h1>
+
+  <h2>Ctrl+V 之后什么都没有</h2>
+  <p>在 Dolphin 里选中一张截图，<code>Ctrl+C</code>，切回 OpenCode TUI，<code>Ctrl+V</code>——大多数时候什么都不会发生。换个 Markdown 文件，结果也只是把路径当普通文字贴进输入框，发送后模型看到的是那串路径，不是文件内容。</p>
+  <p>OpenCode 本身是支持附件的：图片可以直接粘，<code>@</code> 也能选文件。问题出在「文件管理器复制」这条路上。文件管理器放进剪贴板的不是位图，也不是纯文本，而是 <code>text/uri-list</code>：一行一个 <code>file:///...</code>。OpenCode 内置的 <code>prompt.paste</code> 只请求 <code>image/png</code> 和 <code>text/plain</code>，自然看不到这份列表。</p>
+  <p>这篇记录我补的 TUI 插件 <strong>opencode-paste-attachment</strong>：复制文件后按 <code>Ctrl+V</code>，图片和 PDF 走原生附件，其他文件通过 <code>@</code> 选择器变成附件 chip；剪贴板不是文件列表时，仍然退回 OpenCode 原来的粘贴行为。</p>
+
+  <h2>先看 OpenCode 的粘贴链路</h2>
+  <p>OpenCode 的 <code>prompt.paste</code> 做三件事：读剪贴板；如果是 <code>image/png</code>，转成 <code>data:</code> URL 塞进附件；如果是 <code>text/plain</code>，交给 <code>pasteInputText</code>。后者会先尝试把粘贴内容解析成文件路径，图片、PDF、视频和 SVG 会变成附件，其他内容才当文本插入。</p>
+  <p>也就是说，真正「知道怎么把文件变成附件」的代码已经在 prompt 里了。问题是 TUI 插件 API 没有暴露「往 prompt 里插一个附件」的方法：没有 <code>appendPrompt</code>，也没有 <code>addAttachment</code>。能碰到的只有 keymap、dialog、toast、route 这些。</p>
+  <p>所以思路不是重写一遍附件逻辑，而是把文本喂给 prompt 自己的 paste 处理器。它已经处理了 extmark、chip、附件数组和发送时的序列化，插件只需要决定「喂什么」。</p>
+
+  <h2>拦截 Ctrl+V，但只在合适的时候</h2>
+  <p>插件用 keymap 注册一个优先级更高的 <code>ctrl+v</code>。先读剪贴板：有文件列表就接管；没有就 <code>dispatch("prompt.paste")</code>，把按键还给内置命令。</p>
+<pre><code>context.keymap.layer(() =&gt; ({
+  mode: "global",
+  priority: 100,
+  enabled: active,
+  commands: [{
+    id: "paste-attachment.paste",
+    bind: "ctrl+v",
+    enabled: active,
+    run: (_input, event) =&gt; {
+      if (!active()) return false
+      event?.preventDefault()
+      void pasteClipboardFiles()
+    },
+  }],
+}))</code></pre>
+  <p><code>active()</code> 同时检查两件事：焦点是不是在 prompt 的 textarea 上，以及当前 keymap 模式是不是 <code>base</code> 或 <code>autocomplete</code>。对话框会 push 一个 <code>modal</code> 模式，这样在重命名会话、搜索文件这些输入框里按 <code>Ctrl+V</code>，插件不会抢走按键。</p>
+
+  <h2>读文件剪贴板</h2>
+  <p>Wayland 下用 <code>wl-paste --list-types</code> 看剪贴板有哪些 MIME，再按优先级读 <code>text/uri-list</code> 和 GNOME 的 <code>x-special/gnome-copied-files</code>。后者会在第一行多一个 <code>copy</code> 或 <code>cut</code>，解析时跳过即可。</p>
+<pre><code>for (const line of raw.split(/\r?\n/)) {
+  const value = line.trim()
+  if (!value || value.startsWith("#")) continue
+  if (value === "copy" || value === "cut") continue
+  const path = fileUriToPath(value)   // file:// → 本地路径
+  if (path) files.push(path)
+}</code></pre>
+  <p>X11 下退到 <code>xclip</code>，再退到 <code>xsel</code>；macOS 用 <code>osascript</code> 读 Finder 的 furl；Windows 用 PowerShell 的 <code>GetFileDropList()</code>。这些工具不存在时返回空列表，插件回退到内置粘贴，不打断输入。</p>
+  <p>还有一个兜底：有些应用只声明 <code>text/plain</code>，内容却全是 <code>file://</code> 行。只有每一行都是文件 URI 时才当文件列表处理，避免把普通文本里提到的路径误当成附件。</p>
+
+  <h2>合成一个 paste 事件</h2>
+  <p>这是整个插件最不「正规」的一段。OpenTUI 的 <code>KeyHandler</code> 会向聚焦的 renderable 分发 <code>paste</code> 事件；prompt 的 textarea 监听的就是它。插件直接构造一个同样形状的事件，塞进 <code>renderer.keyInput.emit()</code>：</p>
+<pre><code>const event = {
+  type: "paste",
+  bytes: new TextEncoder().encode(text),
+  metadata: { kind: "text" },
+  defaultPrevented: false,
+  propagationStopped: false,
+  preventDefault() { this.defaultPrevented = true },
+  stopPropagation() { this.propagationStopped = true },
+}
+renderer.keyInput.emit("paste", event)</code></pre>
+  <p>它不是公开的插件 API，所以插件里做了两层保护：先检查 <code>renderer.isDestroyed</code> 和 prompt 焦点；<code>emit</code> 不存在或抛错时直接返回失败，调用方再把文件路径当文本粘贴，至少不会静默丢掉。</p>
+
+  <h2>图片和 PDF 走原路</h2>
+  <p>对于 <code>.png</code>、<code>.jpg</code>、<code>.gif</code>、<code>.webp</code>、<code>.pdf</code>，插件把文件 URL 用换行拼起来，一次性喂给 prompt。内置的 <code>resolvePastedAttachments</code> 会读取文件、转成 data URL，生成 <code>[Image 1]</code> 或 PDF 附件 chip。多选几张图也能一次粘进去。</p>
+  <p>其他文件不能走这条路：prompt 的路径解析只认图片、PDF、视频和 SVG，<code>.md</code>、<code>.ts</code>、<code>.zip</code> 会被当文本。于是需要第二套方案。</p>
+
+  <h2>其他文件：借 <code>@</code> 选择器变成附件</h2>
+  <p>OpenCode 的 <code>@</code> 文件选择器本来就会把选中的文件放进 prompt 的 <code>files</code> 数组。插件要做的，是替用户完成「输入 <code>@</code>、搜索、回车」这三步。</p>
+  <p>先把路径转成项目内的相对路径，确认文件索引能精确找到它：</p>
+<pre><code>const result = await context.client.file.find({
+  query: relativePath,
+  limit: 20,
+  location: { directory: projectDirectory() },
+})
+const found = result.data.some(
+  (entry) =&gt; entry.type === "file" &amp;&amp; entry.path === relativePath,
+)</code></pre>
+  <p>确认之后合成一次 <code>@relative/path</code> 的粘贴，轮询 keymap 是否进入 <code>autocomplete</code> 模式；一旦进入，就不断 <code>dispatch("prompt.autocomplete.select")</code>。文件搜索是异步的，选项没加载完时 select 是空操作，所以这里不能只按一次回车，要等它真正选中、模式退回 <code>base</code>。</p>
+<pre><code>while (Date.now() &lt; deadline) {
+  const mode = context.keymap.mode.current()
+  if (mode === "autocomplete") {
+    context.keymap.dispatch("prompt.autocomplete.select")
+    await sleep(20)
+    if (context.keymap.mode.current() !== "autocomplete") return "selected"
+  }
+  await sleep(40)
+}</code></pre>
+  <p>这里有两个小坑。第一，<code>@</code> 只在词边界触发：如果光标前面紧挨着字母，需要先补一个空格；如果光标后面还有文字，那些文字会被算进搜索 query，所以插件会把光标移到输入框末尾再插入 mention。第二，文件名里的空格、<code>#</code>、<code>@</code> 会破坏 <code>@</code> token，遇到这些字符就复制一份改名后的副本，用副本去引用。</p>
+
+  <h2>项目外的文件：先搬进来</h2>
+  <p><code>@</code> 选择器只索引当前项目。项目外的文件，或者被 <code>.gitignore</code> 忽略的文件，<code>file.find</code> 根本看不到。插件会把它们复制到 <code>&lt;项目&gt;/.opencode/attachments/</code>，文件名改成 <code>&lt;stem&gt;-&lt;8位随机&gt;&lt;ext&gt;</code>，再走 <code>@</code> 引用。</p>
+  <p>复制完不能立刻粘贴：文件索引有延迟。实测新文件要几百毫秒才出现在 <code>file.find</code> 里，所以复制后每 100 毫秒重试一次，最多 1.5 秒，确认索引能精确找到再交给选择器。否则 <code>@</code> 选择器会拿到空结果，最后只留下一段无效的 <code>@</code> 文本。</p>
+  <p>复制目录不划算，也容易失控：项目内的目录直接 <code>@</code> 引用；项目外的目录、超过 20 MiB 的文件保留为普通路径文本。缓存文件会写进 <code>.git/info/exclude</code>，不会出现在 <code>git status</code> 里，但文件索引仍然能看到——这个组合正好够用。</p>
+
+  <h2>实测</h2>
+  <p>验证是在 tmux 里跑 <code>opencode --standalone</code>，用 <code>wl-copy</code> 模拟文件管理器写入剪贴板，再用 <code>tmux send-keys</code> 按 <code>Ctrl+V</code>。覆盖了这些情况：</p>
+  <ul>
+    <li>项目内的 <code>.md</code>：变成 <code>@inside.md</code> 文件 chip，发送后模型能读到内容；</li>
+    <li>项目内的 PNG：变成 <code>[Image 1]</code>，发送后模型识别为图片；</li>
+    <li>项目外的 <code>.txt</code>：复制到 <code>.opencode/attachments/</code>，再变成文件 chip；</li>
+    <li>一次粘贴图片 + 项目内文本 + 项目外文本：三个附件都在；</li>
+    <li>文件名带空格：复制成 <code>with_space-xxxx.md</code>，<code>@</code> 引用正常；</li>
+    <li>普通文本 / <code>image/png</code> 剪贴板：回退到内置粘贴，行为不变；</li>
+    <li>项目内目录：<code>@linked/</code> 目录 chip；项目外目录：路径文本。</li>
+  </ul>
+  <p>踩到的坑里，最值得记的是索引延迟和 <code>@</code> 查询的边界。前者让第一次实现经常「复制成功但附件失败」，后者在光标处于句子中间时会把后面的文字拼进搜索词。两个问题都不在剪贴板解析里，而在「把文本交给 prompt 之后」。</p>
+  <p>还有一个只影响测试脚本的坑：OpenCode 的 <code>ctrl+c</code> 在输入框为空时是退出应用，不是清空输入。自动化测试里连续按 <code>ctrl+c</code> 会把 TUI 关掉，后来改用 <code>ctrl+u</code> 或回车提交来清理。</p>
+
+  <h2>限制</h2>
+  <ul>
+    <li>项目外目录、超过 20 MiB 的文件会保留为普通路径文本；</li>
+    <li>缓存副本不会自动清理，需要时手动删 <code>.opencode/attachments/</code>；</li>
+    <li>连接远程 OpenCode 服务时，本地普通文件对服务端不可见；图片和 PDF 仍能用内嵌 data URL 发送；</li>
+    <li>合成 <code>paste</code> 事件依赖 OpenTUI 当前的 <code>KeyHandler</code> 行为，未来版本如果改了分发方式，需要跟着调整。</li>
+  </ul>
+
+  <h2>在哪拿</h2>
+  <p>代码在 <a href="https://github.com/lovesion/opencode-paste-attachment">GitHub</a>，MIT。安装：</p>
+<pre><code>git clone https://github.com/lovesion/opencode-paste-attachment.git ~/opencode-paste-attachment</code></pre>
+  <p>然后在 <code>~/.config/opencode/cli.json</code> 的 <code>plugins</code> 里加一条：</p>
+<pre><code>{
+  "package": "~/opencode-paste-attachment"
+}</code></pre>
+  <p>默认按键就是 <code>Ctrl+V</code>；想换可以在插件选项里设 <code>keybind</code>。剪贴板里没有文件列表时，它会把按键还给 OpenCode 内置的粘贴，不需要为普通文本或截图改变习惯。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>

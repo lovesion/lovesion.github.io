@@ -58,7 +58,7 @@ def item(post: dict) -> str:
     tags = " · ".join([post["date"]] + post["tags"])
     return (
         "      <li>\n"
-        f'        <a href="{post["url"].lstrip("/")}">\n'
+        f'        <a href="{post["url"]}">\n'
         f'          <span class="post-title">{html.escape(post["title"])}</span>\n'
         f'          <span class="post-desc">{html.escape(post["desc"])}</span>\n'
         f'          <span class="post-meta">{html.escape(tags)}</span>\n'
