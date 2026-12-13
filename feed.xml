@@ -5,8 +5,15 @@
     <link>https://lovesion.github.io/</link>
     <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
     <language>zh-CN</language>
-    <lastBuildDate>Fri, 11 Dec 2026 18:09:33 +0000</lastBuildDate>
+    <lastBuildDate>Sun, 13 Dec 2026 09:48:35 +0000</lastBuildDate>
     <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>满屏路径点不动：opencode-openfile，让 OpenCode 的路径点一下就打开</title>
+      <link>https://lovesion.github.io/notes/opencode-openfile/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/opencode-openfile/</guid>
+      <pubDate>Sun, 13 Dec 2026 00:00:00 +0000</pubDate>
+      <description>OpenCode 会把 Markdown 链接渲染成能点的东西，但点击后走 openUrl()，只接受 http(s)，file:// 直接被丢掉。这篇记录一个 TUI 插件怎么接管链接点击、为什么自定义一个 opencode-file:// 编码，以及路径正则、代码块、两个配置文件各管一半 options 这几个坑。</description>
+    </item>
     <item>
       <title>opencode-paste-attachment：让 OpenCode 的 Ctrl+V 接住文件管理器里的文件</title>
       <link>https://lovesion.github.io/notes/opencode-paste-attachment/</link>

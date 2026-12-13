@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>满屏路径点不动：opencode-openfile，让 OpenCode 的路径点一下就打开</title>
+<meta name="description" content="OpenCode 会把 Markdown 链接渲染成能点的东西，但点击后走 openUrl()，只接受 http(s)，file:// 直接被丢掉。这篇记录一个 TUI 插件怎么接管链接点击、为什么自定义一个 opencode-file:// 编码，以及路径正则、代码块、两个配置文件各管一半 options 这几个坑。">
+<meta name="date" content="2026-12-13">
+<meta name="tags" content="OpenCode, TUI, 插件, TypeScript, Wayland">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-13 · OpenCode · TUI · 插件 · TypeScript · Wayland · 约 6 分钟</p>
+  <h1>满屏路径点不动：opencode-openfile，让 OpenCode 的路径点一下就打开</h1>
+
+  <h2>看到一串路径，很想点它一下</h2>
+  <p>用 OpenCode 排查问题时，回复里全是 <code>/home/…/src/server.js:142</code> 这样的路径。终端里没法点，只能复制、切窗口、粘到编辑器，再翻到那一行。一天几十次，很快就烦了。</p>
+  <p>OpenCode 本身是能把 Markdown 链接渲染成可点文字、并且响应鼠标点击的：会话里出现的链接，点下去会交给宿主打开。问题是宿主的打开函数是 <code>openUrl()</code>，它只接受 <code>http(s)</code>。把链接写成 <code>file:///home/…</code> 点下去，宿主会当成不支持的地址默默丢掉——于是有了 <strong>opencode-openfile</strong>：会话里的绝对路径变成链接，点一下，文本和代码进 VSCodium，目录进文件管理器，其他交给 <code>xdg-open</code>。</p>
+
+  <h2>链接从哪来：渲染器的 getLinkAt</h2>
+  <p>插件 API 里没有「给某段文字挂一个点击回调」这种东西，但有更底层的一个缝：渲染器在鼠标点击时会调用 <code>getLinkAt(x, y)</code>，问「这个坐标下面是不是链接，URL 是什么」。宿主拿这个结果去 <code>openUrl()</code>。</p>
+  <p>所以不用拦截鼠标，只要包一层这个函数：是自己的链接就自己开，然后返回 <code>null</code>。宿主发现那里「没有链接」，就不会再调 <code>openUrl()</code>，也不会弹一句「无法打开」。</p>
+<pre><code>const renderer = context.renderer as unknown as LinkRenderer
+const original = renderer.getLinkAt
+
+renderer.getLinkAt = (x: number, y: number) =&gt; {
+  const url = original.call(renderer, x, y)
+  const path = typeof url === "string" ? pathFromLink(url) : undefined
+  if (path === undefined) return url   // http(s)、会话链接，原样交还宿主
+  void openTarget(path, cwd(), toast, settings)
+  return null
+}</code></pre>
+  <p>它不是公开 API，所以插件里做了两件事：没暴露 <code>getLinkAt</code> 的构建直接弹 toast 说明「点击路径已禁用」，而不是静默失效；插件卸载时把函数指针换回去。<code>pathFromLink()</code> 也只认自己关心的三种地址，其余原样返回。</p>
+
+  <h2>为什么不用 file:// 当链接地址</h2>
+  <p>最省事的写法是把路径原样拼成 <code>[路径](file:///路径)</code>。但路径里可能有空格、<code>#</code>、<code>?</code>、<code>(</code>、<code>)</code>、<code>%</code>，这些在 URL 里全是有语义的字符：<code>#</code> 之后会被当成 fragment，<code>?</code> 之后成了 query，空格在某些渲染管线里直接被截断。加转义也不稳，因为链接还要经过 Markdown 渲染、再回到插件手里，转义层数对不上就解不出来。</p>
+  <p>所以插件自己定义了一个 scheme，把整条路径按 base64url 编码塞在后面：</p>
+<pre><code>opencode-file://open/L2hvbWUvbWUvc3JjL3NlcnZlci5qczoxNDI=</code></pre>
+  <p>编码覆盖任意字节，空格、<code>#</code>、表情、中文文件名都不会出问题。解出来的是原始路径，连 <code>:142</code> 这种行号后缀一起——显示给用户看的时候保留行号，真去打开文件前才剥掉，因为编辑器不需要它，<code>xdg-open</code> 更不能带。</p>
+
+  <h2>你输入的文字：prompt hook 里改写</h2>
+  <p>用户消息在发送前会经过一次 <code>prompt</code> hook，正好可以在那里把绝对路径改写成链接。这一步真正麻烦的是「什么算路径」。</p>
+  <p>正则的字符类要收得很窄，前面不能是字母数字、<code>:</code>、<code>/</code>、<code>@</code>、<code>.</code>、<code>~</code>、<code>%</code>、<code>+</code>、<code>-</code>。否则 <code>https://github.com/a/b</code> 里的路径片段、<code>~/notes/a.md</code> 的后半段、<code>../src/x.ts</code> 都会被切出半截来单独建链接：</p>
+<pre><code>const PATH_RE =
+  /(?&lt;![\w:/@.~%+\-])(\/(?:[\p{L}\p{N}_.@%+~\-]+\/)*[\p{L}\p{N}_.@%+~\-]+)((?::\d+(?::\d+)?)?)/gu</code></pre>
+  <p>建链接之前还要过一次 <code>existsSync</code>。会话里经常提到并不存在的路径（假设的例子、报错里的旧路径、别人机器上的路径），把它们做成可点链接只会点出一堆错误提示。句末标点也得处理：<code>/usr/bin/ls.</code> 里那个点是句子的一部分，字符类排不掉，所以路径不存在时逐字回退，一直退到能命中磁盘上的文件为止。</p>
+  <p>还有一个容易忽略的：代码块和行内代码里不能改。代码里的 <code>/etc/hosts</code> 被换成 <code>[…](opencode-file://…)</code>，用户复制出去就是坏的。</p>
+<pre><code>function outsideCode(text: string, fn: (chunk: string) =&gt; string): string
+// ``` 和 ~~~ 围栏成对开关，围栏内整行跳过；
+// 其余行按 `…` 切成片段，只对偶数片段执行改写</code></pre>
+
+  <h2>助手输出的路径：只能「请求」，不能事后改</h2>
+  <p>用户消息能在发送前改写，助手消息不行——它在插件看到之前就已经写进会话存储了。所以助手回复里的路径没法事后处理，只能提前要求它自己写成链接。</p>
+  <p>插件在 <code>context</code> hook 里往系统指令末尾追加一段：</p>
+<pre><code>When you mention an absolute filesystem path in your reply, format it as a
+Markdown link whose URL is the path itself: [/etc/hosts](file:///etc/hosts).
+Keep the visible text identical to the path. If the path contains spaces,
+wrap the URL in angle brackets: [notes](&lt;file:///home/me/my notes.md&gt;).
+Never do this inside fenced code blocks, inline code, or command lines.</code></pre>
+  <p>模型只能输出普通 URL，没法生成 base64url 的私有 scheme，所以 TUI 这边也必须认 <code>file:///abs/path</code> 和裸的 <code>/abs/path</code>。三条路都走同一个 <code>pathFromLink()</code>，同样要验证存在性；<code>file://host/path</code> 这种带主机名的一律不认，那是远程路径，不是本机的。</p>
+
+  <h2>点下去之后：按类型分发</h2>
+  <p>打开逻辑按目标类型分三档，顺序固定：</p>
+  <ul>
+    <li><strong>目录</strong>：先 <code>xdg-open</code>，失败再加 <code>kioclient5</code>、<code>Dolphin</code>、<code>Nautilus</code>、<code>Thunar</code>、<code>Nemo</code>、<code>Caja</code>、<code>PCManFM</code> 挨个试；</li>
+    <li><strong>文本 / 代码</strong>：走编辑器，默认按 <code>codium</code> → <code>codium-insiders</code> → <code>code</code> → <code>code-oss</code> → <code>vscodium</code> 的顺序探测，启动时带上 <code>--ozone-platform=wayland</code>，不进 XWayland；</li>
+    <li><strong>其他</strong>：<code>xdg-open</code>，交给系统默认程序；没有默认程序时退回到用文件管理器打开它所在的目录，并弹一句提示。</li>
+  </ul>
+  <p>「文本还是不是文本」先看扩展名和常见文件名（<code>Makefile</code>、<code>.gitignore</code>、<code>PKGBUILD</code> 这些），命中就结束；没命中才去问 <code>xdg-mime query filetype</code>，并且给这个子进程 3 秒超时——点一下要等 MIME 数据库慢慢想，体验比不打开还差。</p>
+  <p>判断「启动成功」也有个反直觉的地方：编辑器通常自己转成后台进程，父进程很快就退出，而常驻的编辑器（比如已经开着的 VSCodium）压根不会退出。所以不能等 <code>exit</code> 才算成功：超时后只要进程还活着，就 <code>unref()</code> 掉、按成功处理。</p>
+
+  <h2>两个配置文件，各管一半 options</h2>
+  <p>这个坑上一篇已经踩过一次，这次又踩：插件的 <code>server</code> 部分和 <code>tui</code> 部分吃的是两套 options。前者写在 <code>~/.config/opencode/opencode.json</code> 的 <code>plugins</code> 里，后者因为 TUI 只从 CLI 侧拿 options，必须写在 <code>~/.config/opencode/cli.json</code>。写错文件的表现是「配置没报错，但完全没生效」。</p>
+
+  <h2>目前还不够好的地方</h2>
+  <ul>
+    <li>只处理磁盘上真实存在的路径，写错一个字符就没有链接；</li>
+    <li>代码块和行内代码故意不改，所以示例命令里的路径点不了；</li>
+    <li>依赖渲染器暴露 <code>getLinkAt</code>，换了不兼容的构建就只剩命令面板和 <code>/openfile</code> 斜杠命令可用；</li>
+    <li>只有 TUI 渲染出来的 Markdown 能点，日志、命令输出里的路径还是纯文本。</li>
+  </ul>
+
+  <h2>在哪拿</h2>
+  <p>代码在 <a href="https://github.com/lovesion/opencode-openfile">GitHub</a>，MIT。装法是把插件目录放好，然后在两个配置文件里各加一条：</p>
+<pre><code>git clone https://github.com/lovesion/opencode-openfile.git ~/opencode-plugin/opencode-openfile</code></pre>
+  <p><code>~/.config/opencode/opencode.json</code>：</p>
+<pre><code>{
+  "plugins": [
+    { "package": "/home/me/opencode-plugin/opencode-openfile" }
+  ]
+}</code></pre>
+  <p><code>~/.config/opencode/cli.json</code>：</p>
+<pre><code>{
+  "plugins": [
+    {
+      "package": "/home/me/opencode-plugin/opencode-openfile",
+      "options": {
+        "editor": ["codium", "--ozone-platform=wayland"],
+        "editorScope": "text"
+      }
+    }
+  ]
+}</code></pre>
+  <p>不想要编辑器接管、全交给 <code>xdg-open</code>，把 <code>editor</code> 设成 <code>false</code> 就行。命令面板里的 <strong>Open a path</strong> 和 <code>/openfile /some/path</code> 是不依赖点击的兜底入口。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>
