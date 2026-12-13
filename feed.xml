@@ -5,8 +5,15 @@
     <link>https://lovesion.github.io/</link>
     <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
     <language>zh-CN</language>
-    <lastBuildDate>Sun, 13 Dec 2026 09:48:35 +0000</lastBuildDate>
+    <lastBuildDate>Sun, 13 Dec 2026 17:06:43 +0000</lastBuildDate>
     <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>让 agent 自己点：computer use 从 KDE 搬到 Umbriel</title>
+      <link>https://lovesion.github.io/notes/computer-use-umbriel/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/computer-use-umbriel/</guid>
+      <pubDate>Mon, 14 Dec 2026 00:00:00 +0000</pubDate>
+      <description>agent 能读文件、跑命令，却看不见屏幕，屏幕上那点事只能靠人代点。这篇记录 computer use 这套工具从 KDE Plasma 搬到 Umbriel（wlroots）后的重建：为什么弃用 kdotool 与 spectacle，为什么要自己写一个 zwlr_virtual_pointer 客户端做绝对坐标注入，多输出截图怎么拼成一张坐标可换算的画布，以及标定出 0px 误差之后，剩下的误差为什么全来自我自己看图猜坐标。</description>
+    </item>
     <item>
       <title>满屏路径点不动：opencode-openfile，让 OpenCode 的路径点一下就打开</title>
       <link>https://lovesion.github.io/notes/opencode-openfile/</link>

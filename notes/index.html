@@ -29,6 +29,13 @@
     <ul class="post-list">
       <!-- LIST:START -->
       <li>
+        <a href="/notes/computer-use-umbriel/">
+          <span class="post-title">让 agent 自己点：computer use 从 KDE 搬到 Umbriel</span>
+          <span class="post-desc">agent 能读文件、跑命令，却看不见屏幕，屏幕上那点事只能靠人代点。这篇记录 computer use 这套工具从 KDE Plasma 搬到 Umbriel（wlroots）后的重建：为什么弃用 kdotool 与 spectacle，为什么要自己写一个 zwlr_virtual_pointer 客户端做绝对坐标注入，多输出截图怎么拼成一张坐标可换算的画布，以及标定出 0px 误差之后，剩下的误差为什么全来自我自己看图猜坐标。</span>
+          <span class="post-meta">2026-12-14 · Wayland · Umbriel · wlroots · agent · C · computer use</span>
+        </a>
+      </li>
+      <li>
         <a href="/notes/opencode-openfile/">
           <span class="post-title">满屏路径点不动：opencode-openfile，让 OpenCode 的路径点一下就打开</span>
           <span class="post-desc">OpenCode 会把 Markdown 链接渲染成能点的东西，但点击后走 openUrl()，只接受 http(s)，file:// 直接被丢掉。这篇记录一个 TUI 插件怎么接管链接点击、为什么自定义一个 opencode-file:// 编码，以及路径正则、代码块、两个配置文件各管一半 options 这几个坑。</span>

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>让 agent 自己点：computer use 从 KDE 搬到 Umbriel</title>
+<meta name="description" content="agent 能读文件、跑命令，却看不见屏幕，屏幕上那点事只能靠人代点。这篇记录 computer use 这套工具从 KDE Plasma 搬到 Umbriel（wlroots）后的重建：为什么弃用 kdotool 与 spectacle，为什么要自己写一个 zwlr_virtual_pointer 客户端做绝对坐标注入，多输出截图怎么拼成一张坐标可换算的画布，以及标定出 0px 误差之后，剩下的误差为什么全来自我自己看图猜坐标。">
+<meta name="date" content="2026-12-14">
+<meta name="tags" content="Wayland, Umbriel, wlroots, agent, C, computer use">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-14 · Wayland · agent · wlroots · C · 约 8 分钟</p>
+  <h1>让 agent 自己点：computer use 从 KDE 搬到 Umbriel</h1>
+
+  <h2>屏幕上的事，只能靠人转述</h2>
+  <p>agent 能读文件、能跑命令、能改配置，但看不见屏幕。一旦某件事只有图形界面能做——装个软件、点掉一个对话框、把窗口拖到另一半屏、在一个没有 CLI 的程序里改个开关——它就变成瞎子，只能请人代劳：我截图给它看，它说要绿色那个按钮，我再去点。</p>
+  <p>这就是 <strong>computer use</strong> 想解决的事：让 agent 自己截屏、自己找窗口、自己移动指针、自己敲键盘。第一版做在 KDE Plasma 6 上，能跑：<code>spectacle</code> 截图、<code>kdotool</code> 找窗口、<code>ydotool</code> 打字。但每一环都在跟 KWin「不给」的东西较劲，准确率是靠补偿换来的。</p>
+  <p>后来桌面整体换了 Umbriel（wlroots 系的合成器），那套脚本的一条规则都用不上了——但也正是 wlroots 给了 KDE 没给的东西：<strong>绝对坐标注入</strong>。这篇记一下重写的过程，以及标定完之后发现误差到底出在哪。</p>
+
+  <h2>在 KDE 上，最大的问题是「不准」</h2>
+  <p>KWin 不导出任何输入注入接口：脚本 API 里的 <code>workspace.cursorPos</code> 是只读的，<code>fakeInput</code> 早被删掉了。所以指针只能往下走——<code>ydotool</code> 通过 <code>/dev/uinput</code> 生成真的输入事件，对系统来说和物理鼠标没区别。</p>
+  <p>问题是 uinput 只能发<strong>相对位移</strong>，而 KWin 对相对位移有一条非线性加速曲线。随手 <code>ydotool mousemove 500 0</code>，指针不会正好走 500 像素，走多少取决于当时的速度和累计量。也试过 <code>--absolute</code>，在多屏加缩放的布局下它经常直接落到 <code>0,0</code>。</p>
+  <p>于是 KDE 版的 <code>cu move</code> 做成了闭环：走一步，读回实际落点，算出增益修正，再走一步。准了，但每次移动都变成一次测量赛跑，慢，而且窗口动画、帧率抖动都会污染读数。截图那边同样别扭：<code>spectacle -r</code> 要等人手工框选，无人值守时没法用；<code>--kind window</code> 截出来的图带一圈阴影边距，边距不随窗口逻辑尺寸等比变化，图上的坐标拿去点会偏。</p>
+
+  <h2>换到 wlroots，旧规则全作废</h2>
+  <p>Umbriel 上 <code>kdotool</code> 没有、<code>spectacle</code> 没有、KWin 脚本没有、连查锁屏状态的 <code>qdbus</code> 也没有（锁屏换成了 <code>loginctl</code> 的 <code>LockedHint</code>）。之前写满一页的 SKILL.md 直接清零。</p>
+  <p>但 wlroots 系合成器导出 <code>zwlr_virtual_pointer_v1</code>：客户端可以告诉合成器「指针落在整个布局的哪个逻辑像素」，不是位移，是落点。绝对坐标不经过加速器，也就不需要闭环。</p>
+
+  <h2>四件事，四个实现</h2>
+  <ul>
+    <li><strong>看</strong>：<code>grim</code>（wlr-screencopy）。逐输出截，再按各输出的逻辑原点和缩放拼成一张整布局画布。</li>
+    <li><strong>找</strong>：<code>umbriel subscribe windows</code>。一行 JSON 就给出全部窗口的 id、app_id、标题、几何。</li>
+    <li><strong>动</strong>：自己写的 <code>cu-vp</code>，一个只做虚拟指针的最小 C 客户端。</li>
+    <li><strong>打</strong>：<code>ydotool</code> 走 uinput。虚拟键盘没有加速问题，可以放心用。</li>
+    <li><strong>卫</strong>：动作前查 <code>loginctl</code> 的 <code>LockedHint</code>，锁屏就拒绝注入，免得把输入打进密码框。</li>
+  </ul>
+
+  <h2>cu-vp：一个只干一件事的 C 程序</h2>
+  <p>它做的事很少：连上合成器，创建虚拟指针，发一次绝对移动，按下，松开，退出。整个程序一百多行，协议 XML 直接 vendor 进仓库，用 <code>wayland-scanner</code> 生成绑定，<code>gcc</code> 编译，不依赖 <code>wlr-protocols</code> 包——少一个 AUR 依赖就少一个装不上的理由。</p>
+<pre><code>cu-vp abs X Y W H   # W H 是整个布局的尺寸，从 `umbriel outputs` 取
+cu-vp click [l|r|m]
+cu-vp drag X1 Y1 X2 Y2</code></pre>
+  <p>它的价值不是「更快」，而是<strong>不需要闭环</strong>：一次调用一个落点，不测量、不修正、不看运气。KDE 版里那些增益计算、重试、抖动判断，全部消失。</p>
+  <p>这里有个不太明显的坑：每次调用 <code>cu-vp</code> 都会新建一个虚拟指针设备，进程一退出，按住的状态就跟着结束。所以拖拽不能拆成「按下」「移动」「松开」三次调用——那是拖不动的。拖拽必须走单进程版本，<code>cu-vp drag</code> 在一次连接里把 press、move、release 全做完。</p>
+
+  <h2>截图怎么拼成能换算的坐标</h2>
+  <p>多输出时不能用一张全屏图：<code>grim</code> 截的是单个输出。所以逐输出 <code>grim -o</code>，按各自的逻辑原点和缩放贴到同一张画布上。这样「图像像素 → 布局坐标」始终是一个线性换算，跟 HiDPI 缩放无关。（理论上多屏混合缩放也成立；实际上我只验证过单屏，见最后一节。）</p>
+  <p>整屏图缩到 1600 宽，够看清布局，不够看清字。这就是麻烦所在：1600 宽时，100 个逻辑像素大约只有 62 个图像像素。看图猜坐标，本身就带着 40% 的压缩误差。</p>
+  <p>还有个纯操作系统的坑：输出在 DPMS 关闭状态下，<code>grim</code> 不会报错，它会<strong>永久挂住</strong>。所以截图前先 <code>umbriel msg dpms-on</code>。副作用也得记住：它会把屏幕点亮。</p>
+
+  <h2>标定：先证明工具准，再谈我点不准</h2>
+  <p>改完工具不能拿正在用的窗口做试验。仓库里带了一个 <code>calib.html</code>：页面把每次 <code>mousedown</code>/<code>mouseup</code> 的 <code>clientX/Y</code> 写进自己的窗口标题，再用 <code>cu windows calib</code> 把标题读回来，就得到「应用实际收到的坐标」——这是客观对照，不是我看着像不像。</p>
+  <ul>
+    <li><code>cu-vp abs</code> 注入 <code>(300,250)</code> 与 <code>(800,650)</code>：应用收到的完全一致，<strong>0px</strong>；</li>
+    <li><code>imgclick</code>（整屏 1:1 截图后按图像像素点）：0px；</li>
+    <li><code>imgclick</code>（整屏缩到 1280 宽再反算）：0px；</li>
+    <li><code>--kind window</code> 裁剪后点：0px；</li>
+    <li><code>drag</code> <code>1412,832 → 1612,1032</code>：应用收到 <code>500,300 → 700,500</code>，0px；</li>
+    <li>中文输入 + <code>Enter</code> + <code>ctrl+c</code>：屏幕内容和预期一致；</li>
+    <li>断电状态下截图：自动唤醒后正常出图，不再挂死。</li>
+  </ul>
+  <p>结论挺干脆：<strong>注入链路是像素级的，剩下的误差全来自「我目测截图估坐标」。</strong>所以操作流程里写死两条：要么 <code>--grid</code> 在图上一百像素一格地印出逻辑坐标，直接读标签；要么 <code>--crop</code> 取 1:1 局部。凭缩放图猜，再准的工具也白搭。</p>
+
+  <h2>踩到的坑，按烦人程度排</h2>
+  <ul>
+    <li><strong>读不到指针位置</strong>。Wayland 没有查询光标的协议，Umbriel 的 CLI 也不给。<code>cu pos</code> 返回的其实是「本工具最后一次把指针放到哪」，存在一个 state 文件里。人中间动过鼠标，这个值就作废——先 <code>cu move</code> 重新对齐，别信旧值。</li>
+    <li><strong><code>umbriel subscribe windows</code> 是流式的</strong>。它不会退出，<code>cu</code> 读第一行就 kill。顺手写成 <code>$(umbriel subscribe windows | head -1)</code> 放进命令替换，会卡在那里不动。</li>
+    <li><strong><code>umbriel windows</code> 没有窗口 id</strong>。那是给人看的表格，要 id 必须用 <code>subscribe</code> 的 JSON。窗口激活走 <code>umbriel msg window-focus &lt;id&gt;</code>，没有 id 就等于没法精确激活。</li>
+    <li><strong>不导出协议的合成器会退化</strong>。遇到没有 <code>zwlr_virtual_pointer_manager_v1</code> 的合成器，脚本会退到 <code>ydotool</code> 相对位移——有加速，不准。这套东西只对 wlroots 系成立，不是通用方案。</li>
+    <li><strong>抢指针的窗口点不准</strong>。游戏、Looking Glass、远程桌面会把指针捕获并在内部 warp，往上点全靠运气。挪开窗口，或者改走键盘路径。</li>
+    <li><strong>中文打不出来</strong>。<code>ydotool</code> 敲的是 keycode，没有输入法参与。所以非 ASCII 自动走 <code>wl-copy</code> + <code>Ctrl+V</code>，用完把原剪贴板恢复回去；密码框这类禁粘贴的地方只能逐键敲。</li>
+    <li><strong>「锁屏」和「黑屏」是两件事</strong>。锁屏 guard 认 <code>LockedHint</code>；DPMS 关掉屏幕<strong>不算锁屏</strong>，注入照常生效，还会顺手把屏幕点亮。无人值守跑的时候要知道这一条。</li>
+  </ul>
+
+  <h2>没验证的，别当它成立</h2>
+  <ul>
+    <li>多输出 + 混合缩放下的绝对坐标映射。现在只有一块 <code>eDP-1</code>，2560×1600 @1.0，「理论上线性」不等于「验证过」。</li>
+    <li><code>scroll</code> 一格的精确像素量。只确认了「确实滚了」，没量化。</li>
+    <li>锁屏 guard 的<strong>触发</strong>路径。无人值守时不敢主动锁屏测试，只验证了未锁时正常放行。</li>
+    <li>它不会「看懂」界面。截图它看了，该点哪个按钮仍然是它自己判断，点错了没有兜底。这也是为什么这套工具宁可保守：锁屏拒绝动作、焦点不对就停下、能落盘验证的（编辑器、终端、文件、剪贴板）优先用客观结果复查。</li>
+  </ul>
+
+  <h2>在哪拿</h2>
+  <p>两个仓库，都 MIT：<a href="https://github.com/lovesion/opencode-computer-use-umbriel">umbriel 版</a>（本文这套）、<a href="https://github.com/lovesion/opencode-computer-use-kde">KDE 版</a>（还在，给 Plasma 6 用）。</p>
+<pre><code>git clone https://github.com/lovesion/opencode-computer-use-umbriel
+cd opencode-computer-use-umbriel/scripts/src &amp;&amp; sh build.sh   # 编译 cu-vp
+cp -r .. ~/.config/opencode/skills/computer-use               # 也可以给 Claude Code / Codex 用</code></pre>
+  <p>依赖：<code>umbriel</code>、<code>grim</code>、<code>ydotool</code>（<code>ydotoold</code> 开成 user service）、<code>wl-clipboard</code>、<code>python3</code> + Pillow，编译 <code>cu-vp</code> 需要 <code>gcc</code> 和 <code>wayland-scanner</code>。装好后先 <code>cu env</code> 自检，再拿 <code>calib.html</code> 在自己机器上复现一遍 0px，别信我的数字。</p>
+<pre><code>$CU shot --grid 100          # 看一眼，图上带逻辑坐标
+$CU windows chrome           # 找窗口，拿几何
+$CU focus chrome --warp      # 激活 + 指针挪到窗口中心
+$CU active                   # 敲键盘前先确认焦点
+$CU click / type / key       # 动手
+$CU shot                     # 复查</code></pre>
+
+  <h2>它给的是一双手</h2>
+  <p>这类工具很容易被说成「agent 会用电脑了」。其实它只是把「看屏幕」和「动鼠标」这两件最机械的事交给了 agent，判断还在它自己身上，也会判断错。真正变的是分工：以前它说「点绿色那个按钮」，我坐在前面替它点；现在它自己点，我只在它点错的时候拉一把。</p>
+  <p>对我这种一台机器上什么都想自动化的人来说，这一双手比多一个会写代码的模型实用得多。</p>
+
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>
