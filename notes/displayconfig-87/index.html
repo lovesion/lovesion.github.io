@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SetDisplayConfig 一直返回 87：不是驱动不认，是我把 0x20 写成了 0x10</title>
+<meta name="description" content="虚拟显示器建得出却激活不了，SetDisplayConfig 各种组合全报 87。把当前活动配置原样回灌做对照，才发现 SDC_USE_SUPPLIED_DISPLAY_CONFIG 被写成了 0x10——那是 SDC_TOPOLOGY_SUPPLIED；session 0 里调用又会同样报 87。修好之后 IDD 确实能进桌面，但后面还有 IddCx 版本不匹配这一关。">
+<meta name="date" content="2026-12-17">
+<meta name="tags" content="Windows, 虚拟显示器, IddCx, VFIO">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../assets/style.css">
+<link rel="stylesheet" href="../../assets/vendor/Artalk.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../../">lovesion<span class="dot">.</span></a>
+  <nav>
+    <a href="../../notes/">文章</a>
+    <a href="../../#about">关于</a>
+    <a href="../../feed.xml">RSS</a>
+  </nav>
+</header>
+
+<main>
+<article class="post">
+  <p class="post-meta">2026-12-17 · Windows · 虚拟显示器 · IddCx · VFIO · 约 9 分钟</p>
+  <h1>SetDisplayConfig 一直返回 87：不是驱动不认，是我把 0x20 写成了 0x10</h1>
+
+  <p>上一轮折腾虚拟机里的虚拟显示器，留下了一个看起来很硬的结论：驱动能把显示器节点建出来，但 Windows 死活不把它挂进桌面拓扑，所有 <code>SetDisplayConfig</code> 组合一律返回 <code>87</code>，所以判定「这个 IDD 无法激活」。这次从头复查，发现 87 根本不是驱动拒绝，也不是 IddCx 的锅——是调用方把标志位常量写错了。<strong>把 <code>0x20</code> 写成了 <code>0x10</code>，名字还都叫 <code>SDC_USE_SUPPLIED_DISPLAY_CONFIG</code>。</strong></p>
+
+  <h2>现象</h2>
+  <p>环境是 QEMU/KVM 里的 Windows 11 guest，VFIO 直通一块 RTX 4070，另有一块 QXL 软显。目标是把 GameViewer（网易 UU 远程）自带的虚拟显示驱动 <em>GameViewer Virtual Display Adapter</em>（驱动版本 15.6.5.199）激活成一块真正的桌面输出。</p>
+  <p>设备侧其实已经成功了：通过驱动自己的 IOCTL 能 <code>PLUG_IN</code> 出一个显示器节点，注册表里的 EDID 解码出来是 <code>2560×1440@144</code>，跟一份公开的开源 IDD 驱动里的 Dell S2719DGF EDID 逐字节一致。但只要一调 <code>SetDisplayConfig</code> 想把它排进拓扑，无论传路径数组、模式数组，还是保留现有屏幕再追加，返回值永远是 <code>87</code>。</p>
+  <p>于是就有了那个很自然的推断：驱动拒绝配合、结构体没封对、UMDF 虚拟显示不吃这套。后来发现，这三条全猜错了。</p>
+
+  <h2>87 到底是什么</h2>
+  <p>Win32 的 <code>87</code> 是 <code>ERROR_INVALID_PARAMETER</code>，字面意思就是「参数无效」。它既不说明哪个参数错，也不区分是结构体、标志位还是会话上下文。用法排查时它是最没信息量的返回值之一，但只要做一个对照实验，就能把它劈开。</p>
+  <p>问题出在这组常量上。Windows 头文件里 <code>wingdi.h</code> 定义的 <code>SetDisplayConfig</code> 标志位是：</p>
+<pre><code>SDC_TOPOLOGY_INTERNAL            0x00000001
+SDC_TOPOLOGY_CLONE               0x00000002
+SDC_TOPOLOGY_EXTEND              0x00000004
+SDC_TOPOLOGY_EXTERNAL            0x00000008
+SDC_TOPOLOGY_SUPPLIED            0x00000010   // 用「拓扑」语义，路径由系统定
+SDC_USE_SUPPLIED_DISPLAY_CONFIG  0x00000020   // 用调用方传入的 path + mode 数组
+SDC_APPLY                        0x00000080
+SDC_ALLOW_CHANGES                0x00000400</code></pre>
+  <p>上一轮的工具代码里，<code>SDC_USE_SUPPLIED_DISPLAY_CONFIG</code> 被写成了 <code>0x10</code>，也就是实际传进去的是 <code>SDC_TOPOLOGY_SUPPLIED | SDC_APPLY</code>。一边给 <code>SetDisplayConfig</code> 塞了路径和模式数组，一边又声明「用拓扑标志，数组不用看」——参数组合自相矛盾，系统只能返回 87。更阴的是，两个名字长得很像，<code>0x10</code> 和 <code>0x20</code> 只差一位，肉眼扫代码很容易滑过去。</p>
+
+  <h2>决定性实验：把当前配置原样回灌</h2>
+  <p>怎么写代码证明不是 marshaling、不是驱动、不是结构体大小？最干净的办法是让数据完全不动：先用 <code>QueryDisplayConfig</code> 读出当前活动配置，再原样塞回 <code>SetDisplayConfig</code>。这相当于让系统「把现在这样子再应用一次」，唯一的变量就是 flags。</p>
+  <p>结果一目了然：</p>
+  <table>
+    <thead><tr><th>flags</th><th>含义</th><th>返回值</th></tr></thead>
+    <tbody>
+      <tr><td><code>0x10 | 0x80</code></td><td>错用的常量 + APPLY</td><td><code>87</code></td></tr>
+      <tr><td><code>0x10 | 0x80 | 0x400</code></td><td>再加 ALLOW_CHANGES</td><td><code>87</code></td></tr>
+      <tr><td><code>0x20 | 0x80</code></td><td>正确的 USE_SUPPLIED + APPLY</td><td><code>0</code></td></tr>
+    </tbody>
+  </table>
+  <p>同一份 <code>DISPLAYCONFIG_PATH_INFO</code>，同一份 <code>DISPLAYCONFIG_MODE_INFO</code>，连内存地址都没变，只把 <code>0x10</code> 改成 <code>0x20</code>，就从 87 变成 0。结构体布局和封送没问题，驱动也没拒绝，之前所有 87 都是标志位 bug。</p>
+
+  <h2>第二个坑：session 0 里也是 87</h2>
+  <p>修完常量还没完。<code>SetDisplayConfig</code> 是<strong>按会话</strong>生效的 API：它改的是当前登录会话的显示拓扑。如果从 SSH、服务或者 <code>-EncodedCommand</code> 起的后台 PowerShell 里调用，进程待在 session 0，那里没有交互式桌面，拿到的同样是 87。</p>
+  <p>所以这次的调用全部改走交互式计划任务，落在 session 1 的桌面里执行。两个坑叠在一起：之前那些 87 里，既有标志位错的，也可能有会话不对的；修完标志位之后，还得把会话摆正，才能看到真实的返回码。</p>
+
+  <h2>改对之后：IDD 确实能进桌面</h2>
+  <p>常量理顺后，连最省事的纯拓扑调用都通了：</p>
+<pre><code>SetDisplayConfig(0, NULL, 0, NULL, SDC_TOPOLOGY_EXTEND   | SDC_APPLY) // rc=0
+SetDisplayConfig(0, NULL, 0, NULL, SDC_TOPOLOGY_EXTERNAL | SDC_APPLY) // rc=0
+SetDisplayConfig(0, NULL, 0, NULL, SDC_TOPOLOGY_CLONE    | SDC_APPLY) // rc=0
+SetDisplayConfig(0, NULL, 0, NULL, SDC_TOPOLOGY_INTERNAL | SDC_APPLY) // rc=0</code></pre>
+  <p>这一次 <code>[System.Windows.Forms.Screen]::AllScreens</code> 里真的出现了 IDD 的 <code>\\.\DISPLAY127</code>，<code>Win32_VideoController</code> 里对应的 <code>ROOT\DISPLAY\0001</code> 也有了当前分辨率。「IDD 只能挂牌、不能进桌面拓扑」这个结论不成立，它可以进。</p>
+
+  <h2>但真正的墙在后面：模式是坏的</h2>
+  <p>激活成功带来一个更尴尬的结果：IDD 只有一个畸形模式 <code>144×1920@1080</code>。用 <code>EnumDisplaySettings</code> 枚举活动输出、用 <code>Screen.AllScreens</code>、用 <code>Win32_VideoController</code> 三方读数一致，不是解析错了。同一时刻 LG IDD 那边有 26 个正常模式。</p>
+  <p>为了排除「坏缓存」和「EDID 不对」，又做了两件事：一是清空注册表里 <code>GraphicsDrivers\Configuration</code> 和 <code>Connectivity</code> 下的键，让系统按 EDID 重建显示库；二是直接给 IDD 精确指定正确的 <code>2560×1440@144</code>。结果前者出来还是 <code>144×1920</code>，后者返回 <code>87</code>——这次的 87 是真·参数无效：那个模式压根不在驱动上报的目标模式集合里。</p>
+  <p>线索收拢到同一个方向上：驱动 <code>QueryModes</code> 上报的 <code>IDDCX_TARGET_MODE</code> 本身就是坏的，很可能是驱动编译时的 IddCx 头文件和 guest 运行时的 IddCx（<code>10.0.26100.9818</code>）在结构体布局或大小上不一致。另外多屏激活也不稳：系统激活 IDD 后会触发驱动去建 D3D11 交换链，渲染侧建链失败或超时，显示器就 <code>depart</code>，拓扑自动回滚，只剩把 IDD 设成唯一显示器时才勉强留得住。</p>
+  <p>也就是说，87 只是挡在门口的一块假墙。拆掉它，才看见后面真正的 IddCx 版本问题。</p>
+
+  <h2>顺带纠正：IDD 当不了 DXGI 采集源</h2>
+  <p>原本还打算用诱饵 IDD 加经典 DXGI <code>looking-glass-host</code> 来采集。这也在架构上不成立：IDD 是 UMDF 间接显示适配器，不是渲染 GPU 的物理输出；<code>IDXGIAdapter::EnumOutputs</code> 枚举的是渲染适配器的输出，<code>IDXGIOutput1::DuplicateOutput</code> 抓不到 IDD。looking-glass 后来从经典 DXGI 转向 IDD 客户端，原因就在这。经典 DXGI 路线得用挂在真实 GPU 上的虚拟输出，IDD 只能配 IDD 客户端。</p>
+
+  <h2>给后来者的检查清单</h2>
+  <ul class="checklist">
+    <li>常量从 <code>wingdi.h</code> 原样抄，别靠记忆手敲；<code>0x10</code> 和 <code>0x20</code> 只差一位，名字还像双胞胎</li>
+    <li>用 <code>QueryDisplayConfig</code> 读当前配置再原样回灌 <code>SetDisplayConfig</code>，一次就能把封送问题和标志位问题分开</li>
+    <li>显示相关 API 先确认自己在 session 1，交互式计划任务比 SSH 可靠</li>
+    <li>「调用被拒」和「对象建不出来」是两件事，别用同一个 87 给驱动定罪</li>
+    <li>调用通了之后继续看返回的实际状态：能激活，不等于模式是对的</li>
+  </ul>
+  <section class="comments">
+    <h2>评论</h2>
+    <div id="comments"></div>
+    <p class="note">评论提交后需要审核，通过才会展示。支持 Markdown。</p>
+    <script src="../../assets/vendor/Artalk.iife.js"></script>
+    <script>
+      window.addEventListener('load', function () {
+        if (!window.Artalk) return;
+        Artalk.init({
+          el: '#comments',
+          site: 'lovesion',
+          server: 'https://mismiaow.icu/comments',
+          pageKey: location.pathname,
+          pageTitle: document.title,
+          darkMode: true,
+          vote: false,
+          emoticons: false,
+          listSorting: 'date'
+        });
+      });
+    </script>
+  </section>
+</article>
+</main>
+
+<footer class="site">
+  <p>内容以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> 共享。</p>
+  <p class="mono">lovesion.github.io</p>
+</footer>
+</body>
+</html>

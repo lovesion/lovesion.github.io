@@ -5,8 +5,15 @@
     <link>https://lovesion.github.io/</link>
     <description>Wayland 桌面、虚拟机直通、把安卓塞进窗口，还有一些不太日常的排查。</description>
     <language>zh-CN</language>
-    <lastBuildDate>Sun, 13 Dec 2026 17:06:43 +0000</lastBuildDate>
+    <lastBuildDate>Thu, 17 Dec 2026 05:48:24 +0000</lastBuildDate>
     <atom:link href="https://lovesion.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>SetDisplayConfig 一直返回 87：不是驱动不认，是我把 0x20 写成了 0x10</title>
+      <link>https://lovesion.github.io/notes/displayconfig-87/</link>
+      <guid isPermaLink="true">https://lovesion.github.io/notes/displayconfig-87/</guid>
+      <pubDate>Thu, 17 Dec 2026 00:00:00 +0000</pubDate>
+      <description>虚拟显示器建得出却激活不了，SetDisplayConfig 各种组合全报 87。把当前活动配置原样回灌做对照，才发现 SDC_USE_SUPPLIED_DISPLAY_CONFIG 被写成了 0x10——那是 SDC_TOPOLOGY_SUPPLIED；session 0 里调用又会同样报 87。修好之后 IDD 确实能进桌面，但后面还有 IddCx 版本不匹配这一关。</description>
+    </item>
     <item>
       <title>让 agent 自己点：computer use 从 KDE 搬到 Umbriel</title>
       <link>https://lovesion.github.io/notes/computer-use-umbriel/</link>

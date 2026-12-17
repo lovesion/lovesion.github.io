@@ -29,6 +29,13 @@
     <ul class="post-list">
       <!-- LIST:START -->
       <li>
+        <a href="/notes/displayconfig-87/">
+          <span class="post-title">SetDisplayConfig 一直返回 87：不是驱动不认，是我把 0x20 写成了 0x10</span>
+          <span class="post-desc">虚拟显示器建得出却激活不了，SetDisplayConfig 各种组合全报 87。把当前活动配置原样回灌做对照，才发现 SDC_USE_SUPPLIED_DISPLAY_CONFIG 被写成了 0x10——那是 SDC_TOPOLOGY_SUPPLIED；session 0 里调用又会同样报 87。修好之后 IDD 确实能进桌面，但后面还有 IddCx 版本不匹配这一关。</span>
+          <span class="post-meta">2026-12-17 · Windows · 虚拟显示器 · IddCx · VFIO</span>
+        </a>
+      </li>
+      <li>
         <a href="/notes/computer-use-umbriel/">
           <span class="post-title">让 agent 自己点：computer use 从 KDE 搬到 Umbriel</span>
           <span class="post-desc">agent 能读文件、跑命令，却看不见屏幕，屏幕上那点事只能靠人代点。这篇记录 computer use 这套工具从 KDE Plasma 搬到 Umbriel（wlroots）后的重建：为什么弃用 kdotool 与 spectacle，为什么要自己写一个 zwlr_virtual_pointer 客户端做绝对坐标注入，多输出截图怎么拼成一张坐标可换算的画布，以及标定出 0px 误差之后，剩下的误差为什么全来自我自己看图猜坐标。</span>
